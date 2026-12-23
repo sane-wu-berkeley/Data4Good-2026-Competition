@@ -1,0 +1,35 @@
+{
+  "seed": 42,
+  "rounds": 100,
+  "features": [
+    "InitialCaseType",
+    "InitialCaseTypeTrans",
+    "InitialCaseTypeGroup",
+    "HowReceived",
+    "CallReceivedType",
+    "CallReceivedGroup",
+    "Type_x_How",
+    "OccurrenceHour",
+    "OccurrenceWeekday",
+    "Zone",
+    "ReportDistrict"
+  ],
+  "classes": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    9
+  ],
+  "validation_curve": {
+    "25": 0.8586,
+    "50": 0.8579,
+    "75": 0.8603,
+    "100": 0.8581
+  },
+  "validation_year": 2024,
+  "balanced_accuracy": 0.8581,
+  "baseline_balanced_accuracy": 0.8138
+}

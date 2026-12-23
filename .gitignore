@@ -1,0 +1,16 @@
+# rerun outputs
+rerun*.csv
+rerun*_report.json
+*_Code.zip
+*.zip
+# environments and caches
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
+# credentials: never commit these
+kaggle.json
+.env
