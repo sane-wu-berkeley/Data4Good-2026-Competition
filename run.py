@@ -7,8 +7,8 @@ Steps
 1. Read data/train.csv (2022-2024, labeled) and data/test.csv (2025, unlabeled).
 2. Build features available when a call comes in (call type, how it was
    received, time, place). No post-dispatch fields, no external data.
-3. Validate: train on 2022-2023, score balanced accuracy on 2024.
-4. Refit on all of train.csv and predict test.csv.
+3. Validate on past-to-future splits in 2022, 2023 and 2024.
+4. Refit a calibrated ensemble on all of train.csv and predict test.csv.
 Everything is seeded and single-threaded so reruns give identical output.
 """
 import argparse
@@ -20,7 +20,8 @@ import sys
 import numpy as np
 import pandas as pd
 import lightgbm as lgb
-from sklearn.metrics import balanced_accuracy_score
+from catboost import CatBoostClassifier, Pool
+from sklearn.metrics import balanced_accuracy_score, confusion_matrix
 
 SEED = 42
 random.seed(SEED)
@@ -39,11 +40,30 @@ CAT_COLS = [
 ]
 NUM_COLS = ["OccurrenceHour", "OccurrenceMonth", "OccurrenceWeek",
             "Latitude", "Longitude"]
-MODEL_FEATURES = [
+CORE_FEATURES = [
     "InitialCaseType", "InitialCaseTypeTrans", "InitialCaseTypeGroup",
     "HowReceived", "CallReceivedType", "CallReceivedGroup", "Type_x_How",
-    "OccurrenceHour", "OccurrenceWeekday", "Zone", "ReportDistrict",
 ]
+TIME_FEATURES = CORE_FEATURES + ["OccurrenceHour", "OccurrenceWeekday"]
+MODEL_FEATURES = TIME_FEATURES + ["CharacterArea"]
+
+# Diversify feature scope, boosting algorithm, regularization and the
+# strength of inverse-frequency weighting. All members use historical rows only.
+MODEL_SPECS = [
+    {"name": "intake", "algorithm": "lightgbm", "features": CORE_FEATURES,
+     "rounds": 50, "weight_power": 1.0, "blend_weight": 1 / 6},
+    {"name": "intake_time", "algorithm": "lightgbm", "features": TIME_FEATURES,
+     "rounds": 100, "weight_power": 0.5, "blend_weight": 1 / 6},
+    {"name": "intake_time_area", "algorithm": "lightgbm", "features": MODEL_FEATURES,
+     "rounds": 100, "weight_power": 1.0, "blend_weight": 1 / 6},
+    {"name": "regularized_intake_time", "algorithm": "lightgbm", "features": TIME_FEATURES,
+     "rounds": 25, "weight_power": 0.5, "blend_weight": 0.15,
+     "params": {"num_leaves": 12, "min_child_samples": 100, "cat_smooth": 100, "cat_l2": 100}},
+    {"name": "categorical_intake", "algorithm": "catboost", "features": CORE_FEATURES,
+     "rounds": 120, "weight_power": 1.0, "blend_weight": 0.35},
+]
+# Coarse score multipliers selected on 2023 and 2024 development holdouts.
+CLASS_MULTIPLIERS = {1: 0.9, 2: 1.0, 3: 0.8, 4: 0.45, 5: 1.2, 6: 0.7, 9: 1.75}
 MIN_COUNT = 5  # categories seen fewer times in training become "RARE"
 
 PARAMS = dict(
@@ -66,6 +86,21 @@ PARAMS = dict(
     force_row_wise=True,
     num_threads=1,
     verbose=-1,
+)
+
+
+CATBOOST_PARAMS = dict(
+    loss_function="MultiClass",
+    depth=5,
+    learning_rate=0.075,
+    l2_leaf_reg=5,
+    one_hot_max_size=16,
+    max_ctr_complexity=1,
+    random_seed=SEED,
+    thread_count=1,
+    allow_writing_files=False,
+    verbose=False,
+    task_type="CPU",
 )
 
 
@@ -108,34 +143,105 @@ def build_frames(train, test):
     for c in nums:
         for d in (train, test):
             d[c] = pd.to_numeric(d[c], errors="coerce")
-    # Final feature set, chosen on 2024 validation: adding fine geography,
-    # coordinates and calendar detail lowered balanced accuracy (overfitting).
+    # Limit the inputs to the union of the selected members' features.
     feats = [c for c in MODEL_FEATURES if c in cats + nums]
     cats = [c for c in cats if c in feats]
     return train, test, feats, cats
 
 
-def balanced_weights(y):
-    counts = y.value_counts()
-    w = len(y) / (len(counts) * counts)
-    return y.map(w).astype(float).values
+def predict_scores(train, test, feats, cats, classes, specs):
+    y_idx = train[TARGET].map({c: i for i, c in enumerate(classes)}).values
+    counts = np.bincount(y_idx, minlength=len(classes))
+    frequencies = counts / counts.sum()
+    predictions = []
+
+    for spec in specs:
+        features = [c for c in spec["features"] if c in feats]
+        categorical = [c for c in cats if c in features]
+        class_weights = (1 / (len(classes) * frequencies)) ** spec["weight_power"]
+        if spec["algorithm"] == "catboost":
+            # CatBoost learns categorical statistics within its training data.
+            cat_train = train[features].copy()
+            cat_test = test[features].copy()
+            for column in categorical:
+                cat_train[column] = cat_train[column].astype(str)
+                cat_test[column] = cat_test[column].astype(str)
+            dataset = Pool(cat_train, y_idx, cat_features=categorical,
+                           weight=class_weights[y_idx])
+            prediction_data = Pool(cat_test, cat_features=categorical)
+            model = CatBoostClassifier(**CATBOOST_PARAMS, iterations=spec["rounds"])
+            model.fit(dataset)
+            probabilities = model.predict_proba(prediction_data)
+        else:
+            dataset = lgb.Dataset(train[features], label=y_idx,
+                                  weight=class_weights[y_idx],
+                                  categorical_feature=categorical)
+            params = dict(PARAMS, num_class=len(classes)) | spec.get("params", {})
+            model = lgb.train(params, dataset, num_boost_round=spec["rounds"])
+            probabilities = model.predict(test[features])
+        # Undo the training weights and divide by the empirical class priors,
+        # giving each member a comparable score for balanced accuracy.
+        scores = probabilities / (class_weights * frequencies)
+        scores /= scores.sum(axis=1, keepdims=True)
+        predictions.append(scores)
+
+    multipliers = np.array([CLASS_MULTIPLIERS.get(int(c), 1.0) for c in classes])
+    blend_weights = [spec["blend_weight"] for spec in specs]
+    return np.average(predictions, axis=0, weights=blend_weights) * multipliers
 
 
-def fit(X, y, cats, classes, rounds):
-    y_idx = y.map({c: i for i, c in enumerate(classes)}).values
-    ds = lgb.Dataset(X, label=y_idx, weight=balanced_weights(y),
-                     categorical_feature=cats, free_raw_data=False)
-    params = dict(PARAMS, num_class=len(classes))
-    return lgb.train(params, ds, num_boost_round=rounds)
+def predict(train, test, feats, cats, classes, specs):
+    scores = predict_scores(train, test, feats, cats, classes, specs)
+    return np.array(classes)[scores.argmax(1)]
+
+
+def class_counts(values, classes):
+    return {str(c): int(np.sum(values == c)) for c in classes}
+
+
+def validate(training, holdout, year, period, classes, specs):
+    # Re-encode each holdout using historical rows only.
+    tr, va, feats, cats = build_frames(
+        training.reset_index(drop=True), holdout.reset_index(drop=True),
+    )
+    actual = va[TARGET].to_numpy()
+    predicted = predict(tr, va, feats, cats, classes, specs)
+    matrix = confusion_matrix(actual, predicted, labels=classes)
+    recall = matrix.diagonal() / matrix.sum(axis=1)
+
+    mode = tr.groupby("InitialCaseType", observed=True)[TARGET].agg(
+        lambda s: s.value_counts().idxmax())
+    baseline = va["InitialCaseType"].map(mode).astype(float).fillna(
+        tr[TARGET].mode()[0]).astype(int)
+    bacc = balanced_accuracy_score(actual, predicted)
+    bacc_base = balanced_accuracy_score(actual, baseline)
+    print(f"Validation ({period}): balanced accuracy "
+          f"model {bacc:.4f} | call-type baseline {bacc_base:.4f}")
+    print("Recall by class:", dict(zip(classes, recall.round(4))))
+    return {
+        "validation_year": year,
+        "validation_period": period,
+        "training_rows": len(tr),
+        "validation_rows": len(va),
+        "balanced_accuracy": round(bacc, 6),
+        "baseline_balanced_accuracy": round(bacc_base, 6),
+        "per_class_recall": {str(c): round(float(r), 6) for c, r in zip(classes, recall)},
+        "actual_counts": class_counts(actual, classes),
+        "predicted_counts": class_counts(predicted, classes),
+        "confusion_matrix": matrix.tolist(),
+    }
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data")
     ap.add_argument("--out", default="submission.csv")
-    ap.add_argument("--rounds", type=int, default=100)
+    ap.add_argument("--rounds", type=int, help="Override the boosting rounds for every member")
+    ap.add_argument("--report", help="Validation report output path")
     ap.add_argument("--skip-validation", action="store_true")
     args = ap.parse_args()
+    if args.rounds is not None and args.rounds < 1:
+        ap.error("--rounds must be positive")
 
     train = pd.read_csv(os.path.join(args.data, "train.csv"), low_memory=False)
     test = pd.read_csv(os.path.join(args.data, "test.csv"), low_memory=False)
@@ -144,48 +250,57 @@ def main():
     classes = sorted(train[TARGET].unique())
     print(f"train {train.shape}, test {test.shape}, classes {classes}")
 
+    specs = [dict(spec, rounds=args.rounds or spec["rounds"]) for spec in MODEL_SPECS]
     tr, te, feats, cats = build_frames(train, test)
     print(f"{len(feats)} features: {feats}")
-
-    report = {"seed": SEED, "rounds": args.rounds, "features": feats,
-              "classes": [int(c) for c in classes]}
+    report = {
+        "seed": SEED,
+        "features": feats,
+        "classes": [int(c) for c in classes],
+        "models": [dict(spec, features=[c for c in spec["features"] if c in feats])
+                   for spec in specs],
+        "lightgbm_params": PARAMS,
+        "catboost_params": CATBOOST_PARAMS,
+        "class_multipliers": CLASS_MULTIPLIERS,
+        "ensemble": "Weighted mean of normalized prior-adjusted LightGBM and CatBoost scores, then class multipliers",
+    }
 
     if not args.skip_validation and "OccurrenceYear" in train.columns:
-        yr = pd.to_numeric(train["OccurrenceYear"], errors="coerce")
-        last = int(yr.max())
-        m_tr, m_va = (yr < last).values, (yr == last).values
-        # Re-encode with the earlier years only so validation is honest.
-        tr_v, va_v, _, _ = build_frames(train[m_tr].reset_index(drop=True),
-                                        train[m_va].reset_index(drop=True))
-        model_v = fit(tr_v[feats], tr_v[TARGET], cats, classes, args.rounds)
-        curve = {}
-        for it in sorted(set(list(range(25, args.rounds + 1, 25)) + [args.rounds])):
-            p = model_v.predict(va_v[feats], num_iteration=it)
-            curve[it] = round(balanced_accuracy_score(
-                va_v[TARGET], np.array(classes)[p.argmax(1)]), 4)
-        print(f"Validation balanced accuracy by boosting round: {curve}")
-        report["validation_curve"] = curve
-        bacc = curve[max(curve)]
-        # Simple baseline: most common priority per call type.
-        mode = tr_v.groupby("InitialCaseType", observed=True)[TARGET].agg(
-            lambda s: s.value_counts().idxmax())
-        base = va_v["InitialCaseType"].map(mode).astype(float).fillna(
-            tr_v[TARGET].mode()[0]).astype(int)
-        bacc_base = balanced_accuracy_score(va_v[TARGET], base)
-        print(f"Validation (train <{last}, score {last}): balanced accuracy "
-              f"model {bacc:.4f} | call-type baseline {bacc_base:.4f}")
-        report.update(validation_year=last, balanced_accuracy=round(bacc, 4),
-                      baseline_balanced_accuracy=round(bacc_base, 4))
+        years = pd.to_numeric(train["OccurrenceYear"], errors="coerce")
+        validation_years = sorted(int(year) for year in years.dropna().unique())[1:]
+        # The additional within-2022 split checks the final configuration on a
+        # smaller, earlier period, apart from the two development holdouts.
+        if "OccurrenceMonth" in train.columns and (years == 2022).any():
+            months = pd.to_numeric(train["OccurrenceMonth"], errors="coerce")
+            earlier = train[(years == 2022) & (months <= 8)]
+            later = train[(years == 2022) & (months > 8)]
+            if len(earlier) and len(later):
+                report["stress_test_2022"] = validate(
+                    earlier, later, 2022, "train Jan-Aug 2022, score Sep-Dec 2022", classes, specs)
+        validations = [validate(train[years < year], train[years == year], year,
+                                f"train <{year}, score {year}", classes, specs)
+                       for year in validation_years]
+        if validations:
+            # Preserve the primary, latest-year score at the report's top level.
+            report.update(validations[-1])
+            report["temporal_validation"] = validations
 
-    model = fit(tr[feats], tr[TARGET], cats, classes, args.rounds)
-    p = model.predict(te[feats])
-    pred = np.array(classes)[p.argmax(1)]
-    sub = pd.DataFrame({KEY: test[KEY].values, TARGET: pred.astype(int)})
+    predicted = predict(tr, te, feats, cats, classes, specs)
+    sub = pd.DataFrame({KEY: test[KEY].values, TARGET: predicted.astype(int)})
     sub.to_csv(args.out, index=False)
     print(f"Wrote {args.out}: {len(sub)} rows")
     print(sub[TARGET].value_counts().sort_index().to_string())
-    with open(os.path.splitext(args.out)[0] + "_report.json", "w") as f:
+    report["submission_rows"] = len(sub)
+    report["submission_class_counts"] = class_counts(predicted, classes)
+    report_path = args.report
+    if report_path is None:
+        if os.path.basename(args.out) == "submission.csv":
+            report_path = os.path.join(os.path.dirname(args.out), "validation_report.json")
+        else:
+            report_path = os.path.splitext(args.out)[0] + "_report.json"
+    with open(report_path, "w") as f:
         json.dump(report, f, indent=2)
+        f.write("\n")
 
 
 if __name__ == "__main__":
