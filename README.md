@@ -5,19 +5,22 @@
 - Contact email: [REGISTERED EMAIL]
 - Members: [NAME 1], [NAME 2], [NAME 3], [NAME 4]
 
-## Candidate Kaggle submission
+## Matching Kaggle submission
 - File in this ZIP: `submission.csv` (134,462 rows, header `PrimaryKey,Priority`)
 - SHA-256: `04dbd162a16f1e19fa88141744f340f02ec78f96ab7c6305e9461cc6834aa355`
-- Status: final candidate ready for Kaggle upload and selection.
-- Kaggle submission ID / time: [FILL IN AFTER UPLOADING]
-- Kaggle public score: [FILL IN AFTER UPLOADING]
+- Status: uploaded, scored and selected for final leaderboard scoring.
+- Kaggle team: Against the gradient
+- Submitted by Isaac Oliva-Moreno on Dec 23, 2026 at 6:05:52 PM Pacific (PST).
+- Model and CSV commit: `c3b3090` on `refine`.
+- Kaggle public score: **0.86514**.
+- [Kaggle submissions](https://www.kaggle.com/competitions/2026-data-4-good-analytics-competition/submissions)
 
 ## Files and run order
 | File | Purpose |
 |---|---|
 | `run.py` | The whole pipeline: reads the competition files, builds features, validates, trains the final model and writes the submission CSV |
 | `requirements.txt` | Exact package versions and Python version |
-| `submission.csv` | Candidate CSV ready for Kaggle |
+| `submission.csv` | Exact CSV uploaded to Kaggle and selected for scoring |
 | `validation_report.json` | Model settings, temporal validation scores, class recall, confusion matrices and prediction counts written by `run.py` |
 | `verify_match.py` | Compares a rerun with `submission.csv` row by row |
 | `README.md` | This file |
@@ -102,5 +105,5 @@ The original model made 8,918 Priority 6 predictions on the 2024 holdout and cor
 
 ## Reproduction result
 
-Two independent full runs on Python 3.14.8 produced byte-identical CSVs and validation reports. `verify_match.py` reports 0 of 134,462 predictions differ. The SHA-256 matches the candidate hash above. The CSV has the exact test keys in test order and all Priority values belong to the seven supported classes.
+Two independent full runs on Python 3.14.8 produced byte-identical CSVs and validation reports. `verify_match.py` reports 0 of 134,462 predictions differ. The SHA-256 matches the submitted file hash above. A download of the scored Kaggle CSV also matched this file byte for byte, with 0 of 134,462 differing predictions. The CSV has the exact test keys in test order and all Priority values belong to the seven supported classes.
 [CONFIRM: rerun on a second machine and record the result here.]

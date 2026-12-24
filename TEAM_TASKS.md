@@ -4,7 +4,7 @@ The repo holds a working, reproducible baseline:
 - `run.py` builds the model and writes `submission.csv` (134,462 rows, `PrimaryKey,Priority`).
 - Validation (train 2022–2023, score 2024): balanced accuracy **0.858**. A per-call-type baseline scores 0.814.
 - A fresh rerun reproduces `submission.csv` exactly (0 rows differ).
-- `submission.csv` has **not** been uploaded to Kaggle yet.
+- The original baseline was kept as a reference. The refined ensemble from commit `c3b3090` was uploaded and selected on Dec 23, 2026. See the upload log below.
 
 Read `README.md` first. It covers setup, the model and the verification checklist. The team plan doc has the full rubric notes: https://claude.ai/artifact/D8WYoQk6AA6vM2QDggvrAM
 
@@ -75,6 +75,6 @@ Goal: outline today, full poster and video by Dec 31.
 
 | # | Time (PT) | By | File / commit | Validation | Public score | Selected? |
 |---|---|---|---|---|---|---|
-| 1 | | | `submission.csv` @ baseline commit | 0.858 | | |
+| 1 | Dec 23, 6:05:52 PM PST | Isaac Oliva-Moreno | `submission.csv` @ `c3b3090` | 0.870217 | 0.86514 | Yes |
 | 2 | | | | | | |
 | 3 | | | | | | |
