@@ -31,37 +31,8 @@ The conditional component uses smoothed class frequencies for intake categories,
 
 The candidate must preserve 2023 and strictly improve 2024. The final configuration maximizes mean development balanced accuracy among qualifying configurations evaluated. Both years informed selection, so these scores can be optimistic. They cannot establish the Kaggle rank.
 
+## Chosen model
 
-## Verified settings
+The two-year search gave the expanded CatBoost model 0% weight and the prior blend 100%. The conditional frequency model redistributed 35% of the score mass outside Priority 6. Relative class multipliers in 1, 2, 3, 4, 5, 6, 9 order were 1.2 / 1.0 / 0.85 / 0.8 / 1.1 / 1.1 / 1.1. They apply to the reference multipliers listed in validation_report.json. A zero weight means the component made no contribution to the output.
 
-```json
-{
-  "expanded_weight": 0,
-  "conditional_weight": 0.35,
-  "multipliers": [
-    1.2,
-    1.0,
-    0.85,
-    0.8,
-    1.1,
-    1.1,
-    1.1
-  ],
-  "balanced_accuracy": [
-    0.9059503780895801,
-    0.913811748472903
-  ],
-  "mean": 0.9098810632812415,
-  "calibrated": true
-}
-```
-
-| Priority | 2023 recall | 2024 recall | Test predictions |
-|---|---:|---:|---:|
-| 1 | 99.15% | 97.92% | 3,339 |
-| 2 | 86.80% | 85.36% | 79,506 |
-| 3 | 85.35% | 85.85% | 22,267 |
-| 4 | 94.29% | 92.84% | 11,644 |
-| 5 | 98.05% | 97.28% | 5,538 |
-| 6 | 71.43% | 81.23% | 10,016 |
-| 9 | 99.09% | 99.19% | 2,152 |
+See [the audit](AUDIT_REPORT.md) for recalls, errors, distribution shifts and the checks on history. See [the verification run](https://github.com/sane-wu-berkeley/Data4Good-2026-Competition/actions/runs/51506136894) for the two independent fits.
