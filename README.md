@@ -38,49 +38,8 @@ Two seeded histogram gradient boosting models use hour, weekday, current intake 
 
 The paired bootstrap resamples calendar months within each development year with the prediction rules fixed. Its ranges describe variation across months and cannot account for tuning or future drift. The transfer diagnostic varies the class multipliers while holding the chosen blend and specialists fixed.
 
+## Chosen model
 
-## Verified settings
+The two-year search gave the expanded CatBoost model 0% weight and the prior blend 100%. The conditional frequency model redistributed 35% of the score mass outside Priority 6. Relative class multipliers in 1, 2, 3, 4, 5, 6, 9 order were 1.2 / 1.0 / 0.85 / 0.8 / 1.1 / 1.1 / 1.1. They apply to the reference multipliers listed in validation_report.json. The four-class model received 55% weight on eligible rows. The binary Priority 6 model received 0% weight in log space. The final Priority 6 factor was 1.00. A zero weight means the component made no contribution to the output.
 
-```json
-{
-  "base": {
-    "expanded_weight": 0,
-    "conditional_weight": 0.35,
-    "multipliers": [
-      1.2,
-      1.0,
-      0.85,
-      0.8,
-      1.1,
-      1.1,
-      1.1
-    ],
-    "balanced_accuracy": [
-      0.9059503780895801,
-      0.913811748472903
-    ],
-    "mean": 0.9098810632812415,
-    "calibrated": true
-  },
-  "specialists": {
-    "context_weight": 0.55,
-    "rare_weight": 0,
-    "rare_adjustment": 1.0,
-    "balanced_accuracy": [
-      0.9065114087361905,
-      0.914238838624302
-    ],
-    "mean": 0.9103751236802462
-  }
-}
-```
-
-| Priority | 2023 recall | 2024 recall | Test predictions |
-|---|---:|---:|---:|
-| 1 | 99.15% | 97.92% | 3,339 |
-| 2 | 87.01% | 84.50% | 78,484 |
-| 3 | 85.65% | 86.68% | 23,232 |
-| 4 | 94.55% | 92.84% | 11,644 |
-| 5 | 97.68% | 97.28% | 5,538 |
-| 6 | 71.43% | 81.55% | 10,073 |
-| 9 | 99.09% | 99.19% | 2,152 |
+See [the audit](AUDIT_REPORT.md) for recalls, errors, distribution shifts and the checks on history. See [the verification run](https://github.com/sane-wu-berkeley/Data4Good-2026-Competition/actions/runs/51507479150) for the two independent fits.

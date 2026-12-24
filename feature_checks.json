@@ -1,0 +1,602 @@
+{
+  "prefix_2022": 103036,
+  "prefix_2023": 250382,
+  "prefix_2024": 386456,
+  "shuffle": 520918,
+  "oracle_rows": 514,
+  "location_ties": 64,
+  "checked_fields": [
+    "same1d",
+    "same7d",
+    "same90d",
+    "gap_group",
+    "gap_grid_type",
+    "grid_type_7d",
+    "gap_beat_type",
+    "beat_type_1h",
+    "city1h",
+    "gap_same_9",
+    "gap_same_S",
+    "gap_same_T",
+    "gap_loc_9",
+    "gap_loc_S",
+    "gap_loc_T",
+    "rarity_same",
+    "rarity_city",
+    "rarity_loc",
+    "recent_ratio",
+    "repeat_share",
+    "share_T",
+    "share_9",
+    "share_S",
+    "geo",
+    "time_block",
+    "weekday",
+    "recent",
+    "chronic",
+    "typ",
+    "trans",
+    "known_group",
+    "howtype",
+    "area",
+    "grid",
+    "prior_geoZ",
+    "prior_geoR",
+    "prior_geonew",
+    "prior_geoS",
+    "prior_gridZ",
+    "prior_gridR",
+    "prior_gridnew",
+    "prior_gridS",
+    "prior_tractZ",
+    "prior_tractR",
+    "prior_tractnew",
+    "prior_tractS",
+    "late",
+    "daylight",
+    "work",
+    "loc365d",
+    "same365d",
+    "gap_loc",
+    "gap_same",
+    "loc7d",
+    "loc30m",
+    "grid1h",
+    "type90d",
+    "tc90d",
+    "grid_type_90d"
+  ],
+  "feature_distribution": {
+    "2024": {
+      "same1d": {
+        "missing": 0.006400928906330379,
+        "mean": 0.1502629379525602,
+        "median": 0.0,
+        "q90": 0.0,
+        "zero_fraction": 0.9029533368342418
+      },
+      "same7d": {
+        "missing": 0.006400928906330379,
+        "mean": 0.660806343054518,
+        "median": 0.0,
+        "q90": 2.0,
+        "zero_fraction": 0.7676604809064888
+      },
+      "same90d": {
+        "missing": 0.006400928906330379,
+        "mean": 6.231873553101632,
+        "median": 0.0,
+        "q90": 15.0,
+        "zero_fraction": 0.5082727454272464
+      },
+      "gap_group": {
+        "missing": 0.006393579963843203,
+        "mean": 10411529.069805628,
+        "median": 2210995.0,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "gap_grid_type": {
+        "missing": 0.004732718961741406,
+        "mean": 5081790.205744665,
+        "median": 926701.5,
+        "q90": 19549689.400000002,
+        "zero_fraction": 0.0
+      },
+      "grid_type_7d": {
+        "missing": 0.004732718961741406,
+        "mean": 1.446230524994462,
+        "median": 0.0,
+        "q90": 4.0,
+        "zero_fraction": 0.5705235176844126
+      },
+      "gap_beat_type": {
+        "missing": 0.02605200111703926,
+        "mean": 444417.6989489093,
+        "median": 72377.0,
+        "q90": 745542.7999999991,
+        "zero_fraction": 0.0
+      },
+      "beat_type_1h": {
+        "missing": 0.02605200111703926,
+        "mean": 0.18878132333300637,
+        "median": 0.0,
+        "q90": 1.0,
+        "zero_fraction": 0.87698541451305
+      },
+      "city1h": {
+        "missing": 0.0,
+        "mean": 17.69299057865573,
+        "median": 17.0,
+        "q90": 26.0,
+        "zero_fraction": 0.00022781721710245895
+      },
+      "gap_same_9": {
+        "missing": 0.006400928906330379,
+        "mean": 25644393.738696627,
+        "median": 31536000.0,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "gap_same_S": {
+        "missing": 0.006400928906330379,
+        "mean": 22976210.085737742,
+        "median": 31536000.0,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "gap_same_T": {
+        "missing": 0.006400928906330379,
+        "mean": 22176247.146150604,
+        "median": 31536000.0,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "gap_loc_9": {
+        "missing": 0.006393579963843203,
+        "mean": 10649198.870033432,
+        "median": 2591917.0,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "gap_loc_S": {
+        "missing": 0.006393579963843203,
+        "mean": 11338285.10543327,
+        "median": 2657658.5,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "gap_loc_T": {
+        "missing": 0.006393579963843203,
+        "mean": 7743027.248431999,
+        "median": 1207426.5,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "rarity_same": {
+        "missing": 0.006400928906330379,
+        "mean": 16.33687701287245,
+        "median": 17.26664034008443,
+        "q90": 17.519683015700405,
+        "zero_fraction": 0.0
+      },
+      "rarity_city": {
+        "missing": 0.006400928906330379,
+        "mean": 24.76983299600942,
+        "median": 25.108133264544442,
+        "q90": 27.45529321213111,
+        "zero_fraction": 0.0
+      },
+      "rarity_loc": {
+        "missing": 0.006393579963843203,
+        "mean": 16.129726575121435,
+        "median": 16.751359246002217,
+        "q90": 17.92851948676491,
+        "zero_fraction": 0.0
+      },
+      "recent_ratio": {
+        "missing": 0.006393579963843203,
+        "mean": 0.1316159793028247,
+        "median": 0.04310344827586207,
+        "q90": 0.5,
+        "zero_fraction": 0.0
+      },
+      "repeat_share": {
+        "missing": 0.006400928906330379,
+        "mean": 0.31953745469843176,
+        "median": 0.4,
+        "q90": 0.5473684210526316,
+        "zero_fraction": 0.0
+      },
+      "share_T": {
+        "missing": 0.0,
+        "mean": 0.452576612894621,
+        "median": 0.5520636122680803,
+        "q90": 0.8389513108614233,
+        "zero_fraction": 7.348942487176095e-06
+      },
+      "share_9": {
+        "missing": 0.0,
+        "mean": 0.23884390430800195,
+        "median": 0.1539961013645224,
+        "q90": 0.5988259914655982,
+        "zero_fraction": 7.348942487176095e-06
+      },
+      "share_S": {
+        "missing": 0.0,
+        "mean": 0.30364401505773597,
+        "median": 0.09523809523809523,
+        "q90": 0.9972313113516235,
+        "zero_fraction": 7.348942487176095e-06
+      },
+      "prior_geoZ": {
+        "missing": 0.006393579963843203,
+        "mean": 2415636.166015798,
+        "median": 2592000.0,
+        "q90": 2592000.0,
+        "zero_fraction": 0.0
+      },
+      "prior_geoR": {
+        "missing": 0.006393579963843203,
+        "mean": 2310664.210659448,
+        "median": 2592000.0,
+        "q90": 2592000.0,
+        "zero_fraction": 0.0
+      },
+      "prior_geonew": {
+        "missing": 0.006393579963843203,
+        "mean": 991950.5606195083,
+        "median": 390484.5,
+        "q90": 2592000.0,
+        "zero_fraction": 0.0
+      },
+      "prior_geoS": {
+        "missing": 0.006393579963843203,
+        "mean": 1590505.1137836159,
+        "median": 2592000.0,
+        "q90": 2592000.0,
+        "zero_fraction": 0.0
+      },
+      "prior_gridZ": {
+        "missing": 0.004732718961741406,
+        "mean": 1570644.5954219892,
+        "median": 1724232.5,
+        "q90": 2592000.0,
+        "zero_fraction": 0.0
+      },
+      "prior_gridR": {
+        "missing": 0.004732718961741406,
+        "mean": 1157408.0132614635,
+        "median": 812293.5,
+        "q90": 2592000.0,
+        "zero_fraction": 0.0
+      },
+      "prior_gridnew": {
+        "missing": 0.004732718961741406,
+        "mean": 95751.20368456029,
+        "median": 31608.5,
+        "q90": 231379.0,
+        "zero_fraction": 0.0
+      },
+      "prior_gridS": {
+        "missing": 0.004732718961741406,
+        "mean": 410528.8085653105,
+        "median": 137647.0,
+        "q90": 1243090.9000000001,
+        "zero_fraction": 0.0
+      },
+      "prior_tractZ": {
+        "missing": 2.939576994870438e-05,
+        "mean": 433336.4020577644,
+        "median": 227459.0,
+        "q90": 1088368.7000000011,
+        "zero_fraction": 0.0
+      },
+      "prior_tractR": {
+        "missing": 2.939576994870438e-05,
+        "mean": 238772.58324391858,
+        "median": 109861.0,
+        "q90": 509640.1,
+        "zero_fraction": 0.0
+      },
+      "prior_tractnew": {
+        "missing": 2.939576994870438e-05,
+        "mean": 17895.980385095907,
+        "median": 4471.0,
+        "q90": 27294.0,
+        "zero_fraction": 0.0
+      },
+      "prior_tractS": {
+        "missing": 2.939576994870438e-05,
+        "mean": 64874.789284926876,
+        "median": 19675.0,
+        "q90": 129796.0,
+        "zero_fraction": 0.0
+      }
+    },
+    "2025": {
+      "same1d": {
+        "missing": 0.0048266424714789305,
+        "mean": 0.156397360495617,
+        "median": 0.0,
+        "q90": 1.0,
+        "zero_fraction": 0.899927510779969
+      },
+      "same7d": {
+        "missing": 0.0048266424714789305,
+        "mean": 0.6956648457175312,
+        "median": 0.0,
+        "q90": 2.0,
+        "zero_fraction": 0.7620111648345078
+      },
+      "same90d": {
+        "missing": 0.0048266424714789305,
+        "mean": 6.150717792740616,
+        "median": 0.0,
+        "q90": 15.0,
+        "zero_fraction": 0.5004894890630955
+      },
+      "gap_group": {
+        "missing": 0.004819205426068332,
+        "mean": 10296778.53229109,
+        "median": 2205592.0,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "gap_grid_type": {
+        "missing": 0.004648153381624548,
+        "mean": 5026538.088376159,
+        "median": 873474.0,
+        "q90": 19313850.000000015,
+        "zero_fraction": 0.0
+      },
+      "grid_type_7d": {
+        "missing": 0.004648153381624548,
+        "mean": 1.5389615726592796,
+        "median": 0.0,
+        "q90": 4.0,
+        "zero_fraction": 0.5612349350329132
+      },
+      "gap_beat_type": {
+        "missing": 0.029822552096503103,
+        "mean": 451742.0181905988,
+        "median": 70744.5,
+        "q90": 745987.5000000019,
+        "zero_fraction": 0.0
+      },
+      "beat_type_1h": {
+        "missing": 0.029822552096503103,
+        "mean": 0.2089734155091528,
+        "median": 0.0,
+        "q90": 1.0,
+        "zero_fraction": 0.8712016680464846
+      },
+      "city1h": {
+        "missing": 0.0,
+        "mean": 17.837753417322364,
+        "median": 17.0,
+        "q90": 27.0,
+        "zero_fraction": 0.0002231113623179783
+      },
+      "gap_same_9": {
+        "missing": 0.0048266424714789305,
+        "mean": 25408399.977221943,
+        "median": 31536000.0,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "gap_same_S": {
+        "missing": 0.0048266424714789305,
+        "mean": 22534780.596160315,
+        "median": 31536000.0,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "gap_same_T": {
+        "missing": 0.0048266424714789305,
+        "mean": 22365516.24788324,
+        "median": 31536000.0,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "gap_loc_9": {
+        "missing": 0.004819205426068332,
+        "mean": 10439358.835674891,
+        "median": 2410458.0,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "gap_loc_S": {
+        "missing": 0.004819205426068332,
+        "mean": 11197972.173083534,
+        "median": 2580026.0,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "gap_loc_T": {
+        "missing": 0.004819205426068332,
+        "mean": 7870730.539390497,
+        "median": 1338872.0,
+        "q90": 31536000.0,
+        "zero_fraction": 0.0
+      },
+      "rarity_same": {
+        "missing": 0.0048266424714789305,
+        "mean": 16.341515371271807,
+        "median": 17.26664034008443,
+        "q90": 17.57027322558555,
+        "zero_fraction": 0.0
+      },
+      "rarity_city": {
+        "missing": 0.0048266424714789305,
+        "mean": 24.781069344541077,
+        "median": 25.14898622244236,
+        "q90": 27.470646402764658,
+        "zero_fraction": 0.0
+      },
+      "rarity_loc": {
+        "missing": 0.004819205426068332,
+        "mean": 16.163948083630522,
+        "median": 16.792516482822354,
+        "q90": 17.977112557340853,
+        "zero_fraction": 0.0
+      },
+      "recent_ratio": {
+        "missing": 0.004819205426068332,
+        "mean": 0.1287627096065222,
+        "median": 0.041353383458646614,
+        "q90": 0.5,
+        "zero_fraction": 0.0
+      },
+      "repeat_share": {
+        "missing": 0.0048266424714789305,
+        "mean": 0.32576900980962975,
+        "median": 0.4,
+        "q90": 0.6074074074074074,
+        "zero_fraction": 0.0
+      },
+      "share_T": {
+        "missing": 0.0,
+        "mean": 0.42669614950007284,
+        "median": 0.49235181644359466,
+        "q90": 0.8347826086956521,
+        "zero_fraction": 7.437045410599277e-06
+      },
+      "share_9": {
+        "missing": 0.0,
+        "mean": 0.24568249149049298,
+        "median": 0.16239797876626078,
+        "q90": 0.6480928198473439,
+        "zero_fraction": 7.437045410599277e-06
+      },
+      "share_S": {
+        "missing": 0.0,
+        "mean": 0.3228301488852096,
+        "median": 0.10709987966305656,
+        "q90": 0.9979240806642942,
+        "zero_fraction": 7.437045410599277e-06
+      },
+      "prior_geoZ": {
+        "missing": 0.004819205426068332,
+        "mean": 2418176.380692603,
+        "median": 2592000.0,
+        "q90": 2592000.0,
+        "zero_fraction": 0.0
+      },
+      "prior_geoR": {
+        "missing": 0.004819205426068332,
+        "mean": 2323715.6069768486,
+        "median": 2592000.0,
+        "q90": 2592000.0,
+        "zero_fraction": 0.0
+      },
+      "prior_geonew": {
+        "missing": 0.004819205426068332,
+        "mean": 994760.5768454721,
+        "median": 403830.0,
+        "q90": 2592000.0,
+        "zero_fraction": 0.0
+      },
+      "prior_geoS": {
+        "missing": 0.004819205426068332,
+        "mean": 1583156.4221905032,
+        "median": 2580026.0,
+        "q90": 2592000.0,
+        "zero_fraction": 0.0
+      },
+      "prior_gridZ": {
+        "missing": 0.004640716336213949,
+        "mean": 1593340.8558256996,
+        "median": 1795007.5,
+        "q90": 2592000.0,
+        "zero_fraction": 0.0
+      },
+      "prior_gridR": {
+        "missing": 0.004640716336213949,
+        "mean": 1184849.952554581,
+        "median": 877347.5,
+        "q90": 2592000.0,
+        "zero_fraction": 0.0
+      },
+      "prior_gridnew": {
+        "missing": 0.004640716336213949,
+        "mean": 97186.89797366966,
+        "median": 32007.0,
+        "q90": 232210.1000000001,
+        "zero_fraction": 0.0
+      },
+      "prior_gridS": {
+        "missing": 0.004640716336213949,
+        "mean": 385878.7695198673,
+        "median": 127131.5,
+        "q90": 1133361.9,
+        "zero_fraction": 0.0
+      },
+      "prior_tractZ": {
+        "missing": 7.437045410599277e-06,
+        "mean": 456897.91727712867,
+        "median": 240422.0,
+        "q90": 1168455.0,
+        "zero_fraction": 0.0
+      },
+      "prior_tractR": {
+        "missing": 7.437045410599277e-06,
+        "mean": 260392.59509448835,
+        "median": 117764.0,
+        "q90": 563791.0,
+        "zero_fraction": 0.0
+      },
+      "prior_tractnew": {
+        "missing": 7.437045410599277e-06,
+        "mean": 18786.077963126856,
+        "median": 4533.0,
+        "q90": 27986.0,
+        "zero_fraction": 0.0
+      },
+      "prior_tractS": {
+        "missing": 7.437045410599277e-06,
+        "mean": 60475.455351365825,
+        "median": 18230.0,
+        "q90": 114813.0,
+        "zero_fraction": 0.0
+      }
+    }
+  },
+  "test_first_week_cross_year": {
+    "same1d": 13,
+    "same7d": 225,
+    "same90d": 1020,
+    "gap_group": 1198,
+    "gap_grid_type": 1486,
+    "grid_type_7d": 535,
+    "gap_beat_type": 677,
+    "beat_type_1h": 11,
+    "city1h": 48,
+    "gap_same_9": 501,
+    "gap_same_S": 582,
+    "gap_same_T": 725,
+    "gap_loc_9": 1400,
+    "gap_loc_S": 1120,
+    "gap_loc_T": 1433,
+    "rarity_same": 1345,
+    "rarity_city": 2298,
+    "rarity_loc": 2010,
+    "recent_ratio": 2004,
+    "repeat_share": 745,
+    "share_T": 2297,
+    "share_9": 2294,
+    "share_S": 2297,
+    "prior_geoZ": 246,
+    "prior_geoR": 284,
+    "prior_geonew": 745,
+    "prior_geoS": 585,
+    "prior_gridZ": 1151,
+    "prior_gridR": 1245,
+    "prior_gridnew": 338,
+    "prior_gridS": 867,
+    "prior_tractZ": 1024,
+    "prior_tractR": 812,
+    "prior_tractnew": 55,
+    "prior_tractS": 271
+  }
+}
