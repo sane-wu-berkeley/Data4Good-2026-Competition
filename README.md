@@ -28,9 +28,9 @@ Inputs: only competition-provided `data/train.csv` (386,456 rows, 2022–2024) a
 | 2023 | 0.866273 | 0.901334 | 0.903684 |
 | 2024 | 0.870217 | 0.911929 | 0.912507 |
 
-The original 0.911929 is **not certified under the strictly earlier-call rule**. It is not yet known how much the defects affect the score. See `AUDIT_REPORT.md` and `audit_diagnostics.json` for the measured impact on features and per-class scores. The full training results and corrected CSV hash will be written by the verification run. Only after byte-identical rerun should a new Kaggle file be considered.
+The original implementation fails the strict earlier-call rule despite matching its reported historical score. The corrected candidate improves on the original in both development years (+0.002350 in 2023, +0.000578 in 2024), so the substantive historical gain survives the repair. See `AUDIT_REPORT.md` and `audit_diagnostics.json` for diagnostics and `validation_report.json` for verified scores. No additional tuning was performed.
 
-Existing selected Kaggle entry: public score 0.86514, SHA-256 `04dbd162a16f1e19fa88141744f340f02ec78f96ab7c6305e9461cc6834aa355` (main; README records commit c3b3090). Original refine-2 CSV SHA-256 `fc8bdefc74c827ddc72bc4cc5505983ee9d0124c10ae903bdab1cbd3b2159d4a` was independently verified against bytes retrieved from its immutable commit af4ff5e63ea6ef29d8013d09fb5e8bbcac94824f. Its original training rerun has not been independently reproduced by this audit.
+Existing selected Kaggle entry: public score 0.86514, SHA-256 `04dbd162a16f1e19fa88141744f340f02ec78f96ab7c6305e9461cc6834aa355` (main; README records commit c3b3090). Original refine-2 CSV SHA-256 `fc8bdefc74c827ddc72bc4cc5505983ee9d0124c10ae903bdab1cbd3b2159d4a` was independently verified against bytes retrieved from its immutable commit af4ff5e63ea6ef29d8013d09fb5e8bbcac94824f. Its original training rerun also matched byte for byte on the verification runner.
 
 Validation cannot predict Kaggle public/private leaderboard rank.
 
@@ -38,3 +38,7 @@ Validation cannot predict Kaggle public/private leaderboard rank.
 SHA-256: `6132c2a5c37de0eb6d9fab1d4fe94fe8d01619973ded4c3946bc23e66c79449f`
 
 Independent corrected rerun was byte-identical. Original rerun result: `MATCH: original rerun byte-identical`.
+
+Reproduction: GitHub Actions run 51500259500, original clean worktree and corrected clean worktree, Python 3.13.18 with pinned dependencies. The verified artifact commit is cf3eb2afae89a0d52b407f09aec2717dc62378b4. This verifies the model and file in the specified environment; platform-independence is not guaranteed.
+
+**Selection instruction:** Upload the corrected CSV, compare its public score with the existing entry, and select it only if desired. The verification ZIP must correspond to the actual selected file. Record the actual Kaggle upload timestamp, public score, registered team name, and contact email where the verification form requests them.

@@ -1,0 +1,197 @@
+{
+  "InitialCaseType": {
+    "total_variation_distance": 0.064464,
+    "largest_absolute_shifts": {
+      "ATL": {
+        "holdout_2024": 0.019328,
+        "test_2025": 0.00618,
+        "delta": -0.013148
+      },
+      "900": {
+        "holdout_2024": 0.074526,
+        "test_2025": 0.082373,
+        "delta": 0.007847
+      },
+      "VEHICL": {
+        "holdout_2024": 0.103826,
+        "test_2025": 0.110671,
+        "delta": 0.006845
+      }
+    }
+  },
+  "InitialCaseTypeTrans": {
+    "total_variation_distance": 0.057845,
+    "largest_absolute_shifts": {
+      "Other Officer Initiated Call": {
+        "holdout_2024": 0.215096,
+        "test_2025": 0.230548,
+        "delta": 0.015452
+      },
+      "Attempt to Locate Call": {
+        "holdout_2024": 0.019328,
+        "test_2025": 0.00618,
+        "delta": -0.013148
+      },
+      "Check Welfare Call": {
+        "holdout_2024": 0.074526,
+        "test_2025": 0.082373,
+        "delta": 0.007847
+      }
+    }
+  },
+  "InitialCaseTypeGroup": {
+    "total_variation_distance": 0.02138,
+    "largest_absolute_shifts": {
+      "Health and Welfare": {
+        "holdout_2024": 0.109676,
+        "test_2025": 0.11642,
+        "delta": 0.006744
+      },
+      "Other": {
+        "holdout_2024": 0.350412,
+        "test_2025": 0.344581,
+        "delta": -0.005832
+      },
+      "Administrative": {
+        "holdout_2024": 0.082257,
+        "test_2025": 0.087824,
+        "delta": 0.005567
+      }
+    }
+  },
+  "HowReceived": {
+    "total_variation_distance": 0.026846,
+    "largest_absolute_shifts": {
+      "T": {
+        "holdout_2024": 0.457589,
+        "test_2025": 0.43091,
+        "delta": -0.026679
+      },
+      "S": {
+        "holdout_2024": 0.302607,
+        "test_2025": 0.320775,
+        "delta": 0.018167
+      },
+      "9": {
+        "holdout_2024": 0.239274,
+        "test_2025": 0.247936,
+        "delta": 0.008662
+      }
+    }
+  },
+  "CallReceivedType": {
+    "total_variation_distance": 0.026846,
+    "largest_absolute_shifts": {
+      "Non-Emergency Line": {
+        "holdout_2024": 0.457589,
+        "test_2025": 0.43091,
+        "delta": -0.026679
+      },
+      "Officer Initiated (Self-Initiated)": {
+        "holdout_2024": 0.302607,
+        "test_2025": 0.320775,
+        "delta": 0.018167
+      },
+      "911 System": {
+        "holdout_2024": 0.239274,
+        "test_2025": 0.247936,
+        "delta": 0.008662
+      }
+    }
+  },
+  "CallReceivedGroup": {
+    "total_variation_distance": 0.018167,
+    "largest_absolute_shifts": {
+      "Community Generated": {
+        "holdout_2024": 0.697393,
+        "test_2025": 0.679225,
+        "delta": -0.018167
+      },
+      "Officer Initiated": {
+        "holdout_2024": 0.302607,
+        "test_2025": 0.320775,
+        "delta": 0.018167
+      }
+    }
+  },
+  "Type_x_How": {
+    "total_variation_distance": 0.0743,
+    "largest_absolute_shifts": {
+      "ATL|T": {
+        "holdout_2024": 0.011964,
+        "test_2025": 0.005005,
+        "delta": -0.006959
+      },
+      "VEHICL|S": {
+        "holdout_2024": 0.103686,
+        "test_2025": 0.110596,
+        "delta": 0.00691
+      },
+      "ATL|9": {
+        "holdout_2024": 0.00729,
+        "test_2025": 0.001116,
+        "delta": -0.006175
+      }
+    }
+  },
+  "OccurrenceHour": {
+    "total_variation_distance": 0.015443,
+    "largest_absolute_shifts": {
+      "14": {
+        "holdout_2024": 0.050627,
+        "test_2025": 0.054528,
+        "delta": 0.003902
+      },
+      "13": {
+        "holdout_2024": 0.049363,
+        "test_2025": 0.052825,
+        "delta": 0.003462
+      },
+      "23": {
+        "holdout_2024": 0.044513,
+        "test_2025": 0.041573,
+        "delta": -0.002939
+      }
+    }
+  },
+  "OccurrenceWeekday": {
+    "total_variation_distance": 0.008711,
+    "largest_absolute_shifts": {
+      "Saturday": {
+        "holdout_2024": 0.152322,
+        "test_2025": 0.146324,
+        "delta": -0.005998
+      },
+      "Wednesday": {
+        "holdout_2024": 0.140857,
+        "test_2025": 0.146547,
+        "delta": 0.00569
+      },
+      "Thursday": {
+        "holdout_2024": 0.148368,
+        "test_2025": 0.145655,
+        "delta": -0.002713
+      }
+    }
+  },
+  "CharacterArea": {
+    "total_variation_distance": 0.025929,
+    "largest_absolute_shifts": {
+      "Apache": {
+        "holdout_2024": 0.129128,
+        "test_2025": 0.120079,
+        "delta": -0.00905
+      },
+      "Rio Salado/DT/ASU/NW Neighborhoods": {
+        "holdout_2024": 0.243772,
+        "test_2025": 0.234869,
+        "delta": -0.008902
+      },
+      "Alameda": {
+        "holdout_2024": 0.173126,
+        "test_2025": 0.180943,
+        "delta": 0.007817
+      }
+    }
+  }
+}

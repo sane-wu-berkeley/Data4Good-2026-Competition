@@ -1,0 +1,34 @@
+{
+  "2022": {
+    "lat_missing": true,
+    "n_loc_24h": true,
+    "n_loc_30m": true,
+    "n_type_grid_2h": true,
+    "loc_hist": true,
+    "gap_loc": true,
+    "n_loc_7d": true,
+    "gap_loc_type": true
+  },
+  "2023": {
+    "lat_missing": true,
+    "n_loc_24h": true,
+    "n_loc_30m": true,
+    "n_type_grid_2h": true,
+    "loc_hist": true,
+    "gap_loc": true,
+    "n_loc_7d": true,
+    "gap_loc_type": true
+  },
+  "2024": {
+    "lat_missing": true,
+    "n_loc_24h": true,
+    "n_loc_30m": true,
+    "n_type_grid_2h": true,
+    "loc_hist": true,
+    "gap_loc": true,
+    "n_loc_7d": true,
+    "gap_loc_type": true
+  },
+  "brute_force_sample_rows": 464,
+  "brute_force_check": "all sampled feature values match direct strict-prior filtering"
+}
