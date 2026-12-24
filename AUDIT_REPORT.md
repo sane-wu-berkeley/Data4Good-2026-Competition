@@ -57,3 +57,20 @@ Priority 6 is heavily overpredicted relative to its 0.17% training prevalence, a
 - The existing main selected submission independently matches the recorded SHA-256 04dbd162a16f1e19fa88141744f340f02ec78f96ab7c6305e9461cc6834aa355; public score 0.86514 is recorded in main.
 - Keep main selected unless a new candidate has completed both temporal holdout checks and a byte-identical independent rerun; do not package corrected code with an older CSV.
 - No step-2 optimization was accepted: the original audit did not pass and corrected model performance is unknown. Class multipliers were already tuned on both 2023 and 2024 in refine-2. Validation cannot establish the public leaderboard rank.
+
+
+## Corrected validation and verification
+
+| Priority | 2023 recall | 2024 recall |
+|---|---:|---:|
+| 1 | 99.01% | 97.70% |
+| 2 | 86.91% | 85.52% |
+| 3 | 86.13% | 86.76% |
+| 4 | 95.07% | 93.39% |
+| 5 | 98.00% | 97.28% |
+| 6 | 68.37% | 78.96% |
+| 9 | 99.09% | 99.14% |
+| Balanced accuracy | 0.903684 | 0.912507 |
+
+Candidate CSV SHA-256: `6132c2a5c37de0eb6d9fab1d4fe94fe8d01619973ded4c3946bc23e66c79449f`. Corrected fresh rerun matched byte for byte.
+Original rerun: MATCH: original rerun byte-identical

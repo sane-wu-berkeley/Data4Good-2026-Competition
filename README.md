@@ -1,6 +1,6 @@
 # 2026 Data4Good Analytics Competition — causal audit candidate
 
-**Status: corrected feature pipeline, model rerun pending. Do not upload a prediction from this branch until an independent rerun passes and the team selects that exact file.** This branch does not replace main's Kaggle-selected file.
+**Status: corrected candidate model trained and byte-identical clean-worktree rerun verified; not uploaded or selected on Kaggle.** This branch does not replace main's Kaggle-selected file.
 
 ## Reproduce
 Use the original refinement environment (Python 3.13.18 and pinned package versions):
@@ -25,11 +25,16 @@ Inputs: only competition-provided `data/train.csv` (386,456 rows, 2022–2024) a
 ## Results
 | Holdout | Selected main (reported) | Uncorrected refine-2 (reported) | Causal candidate |
 |---|---:|---:|---|
-| 2023 | 0.866273 | 0.901334 | Pending |
-| 2024 | 0.870217 | 0.911929 | Pending |
+| 2023 | 0.866273 | 0.901334 | 0.903684 |
+| 2024 | 0.870217 | 0.911929 | 0.912507 |
 
 The original 0.911929 is **not certified under the strictly earlier-call rule**. It is not yet known how much the defects affect the score. See `AUDIT_REPORT.md` and `audit_diagnostics.json` for the measured impact on features and per-class scores. The full training results and corrected CSV hash will be written by the verification run. Only after byte-identical rerun should a new Kaggle file be considered.
 
 Existing selected Kaggle entry: public score 0.86514, SHA-256 `04dbd162a16f1e19fa88141744f340f02ec78f96ab7c6305e9461cc6834aa355` (main; README records commit c3b3090). Original refine-2 CSV SHA-256 `fc8bdefc74c827ddc72bc4cc5505983ee9d0124c10ae903bdab1cbd3b2159d4a` was independently verified against bytes retrieved from its immutable commit af4ff5e63ea6ef29d8013d09fb5e8bbcac94824f. Its original training rerun has not been independently reproduced by this audit.
 
 Validation cannot predict Kaggle public/private leaderboard rank.
+
+## Verified candidate artifact
+SHA-256: `6132c2a5c37de0eb6d9fab1d4fe94fe8d01619973ded4c3946bc23e66c79449f`
+
+Independent corrected rerun was byte-identical. Original rerun result: `MATCH: original rerun byte-identical`.
