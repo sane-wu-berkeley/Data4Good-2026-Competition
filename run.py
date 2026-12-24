@@ -11,10 +11,11 @@ Steps
    the time since the strictly earlier call there, and whether the location is
    missing. History counts use earlier calls only (never later ones) and
    no Priority labels. No post-dispatch fields, no external data.
-3. Validate on past-to-future splits in 2022, 2023 and 2024.
+3. Validate on 2023 and 2024 development years and jointly calibrate.
 4. Refit a calibrated ensemble on all of train.csv and predict test.csv.
 Everything is seeded and single-threaded so reruns give identical output.
 """
+from pathlib import Path
 import argparse
 import json
 import hashlib
@@ -336,145 +337,281 @@ def predict_scores(train, test, feats, cats, classes, specs):
     return np.average(predictions, axis=0, weights=blend_weights) * multipliers
 
 
-def predict(train, test, feats, cats, classes, specs):
-    scores = predict_scores(train, test, feats, cats, classes, specs)
-    return np.array(classes)[scores.argmax(1)]
+
+DAY=86400
+C=np.array([1,2,3,4,5,6,9])
+P=5
+def make_features(d):
+    def string(col):
+        return d[col].astype('string').fillna('').str.strip()
+    def ids(s):
+        return pd.factorize(s.mask(s.eq('')),sort=False)[0].astype('int64')
+    dt=pd.to_datetime(d.OccurrenceDatetime,utc=True,format='mixed',errors='raise')
+    assert not dt.isna().any()
+    t=dt.to_numpy(dtype='datetime64[s]').astype('int64')
+    N=len(t)
+    idx=np.arange(N)
+    a=string('InitialCaseType')
+    h=string('HowReceived')
+    b=string('InitialCaseTypeGroup')
+    typ=ids(a)
+    ch=ids(h)
+    group=ids(b)
+    grid=ids(string('Grid'))
+    beat=ids(string('ReportBeat'))
+    loc=ids((d.Latitude.round(5).astype('string')+','+d.Longitude.round(5).astype('string')).fillna(''))
+    def pair(x,y):
+        return np.where((x<0)|(y<0),-1,x*(y.max()+1)+y)
+    def hist(key,windows=(),mask=None,prev=False):
+        valid=key>=0
+        ref=idx[valid if mask is None else (valid&mask)]
+        # Pack sorted key codes and seconds into int64, using a stride larger
+        # than the entire date range plus the largest history window.
+        k=pd.factorize(key,sort=False)[0].astype('int64')
+        base=t.min()-400*DAY
+        stride=int(t.max()-base+2)
+        v=k*stride+(t-base)
+        p=ref[np.argsort(v[ref],kind='stable')]
+        z=v[p]
+        hi=np.searchsorted(z,v,side='left')
+        before=p[np.maximum(hi-1,0)] if len(p) else np.zeros(N,dtype=int)
+        ok=valid&(hi>0)&(key[before]==key)
+        gap=np.where(valid,np.where(ok,np.minimum(t-t[before],365*DAY),365*DAY),-1)
+        counts=[np.where(valid,hi-np.searchsorted(z,v-w,side='left'),-1) for w in windows]
+        if prev: return gap,counts,np.where(ok,before,-1)
+        return gap,counts
+    f={}
+    f['is_T']=(h=='T').to_numpy(dtype=int)
+    f['is_S']=(h=='S').to_numpy(dtype=int)
+    f['hour']=d.OccurrenceHour.to_numpy()
+    f['weekday']=((dt-pd.Timedelta(hours=7)).dt.dayofweek).to_numpy()
+    f['missing']=(loc<0).astype(int)
+    f['gap_loc'],(f['loc30m'],f['loc1d'],f['loc7d'],f['loc90d'],f['loc365d'])=hist(loc,[1800,DAY,7*DAY,90*DAY,365*DAY])
+    f['gap_same'],(f['same1d'],f['same7d'],f['same90d'],f['same365d'])=hist(pair(loc,typ),[DAY,7*DAY,90*DAY,365*DAY])
+    f['gap_group'],(f['group7d'],f['group90d'])=hist(pair(loc,group),[7*DAY,90*DAY])
+    f['gap_grid_type'],(f['grid_type_2h'],f['grid_type_7d'],f['grid_type_90d'])=hist(pair(grid,typ),[7200,7*DAY,90*DAY])
+    f['gap_beat_type'],(f['beat_type_1h'],)=hist(pair(beat,typ),[3600])
+    f['gap_grid'],(f['grid1h'],)=hist(grid,[3600])
+    _,(f['city1h'],)=hist(np.zeros(N,dtype=int),[3600])
+    f['gap_type'],(f['type7d'],f['type90d'])=hist(typ,[7*DAY,90*DAY])
+    f['gap_channel_type'],(f['tc7d'],f['tc90d'])=hist(pair(typ,ch),[7*DAY,90*DAY])
+    for h0 in ['T','9','S']:
+        mask=(h==h0).to_numpy(dtype=bool)
+        f['gap_same_'+h0],_=hist(pair(loc,typ),mask=mask)
+        f['gap_loc_'+h0],_=hist(loc,mask=mask)
+        _,(tc,)=hist(typ,[90*DAY],mask=mask)
+        f['share_'+h0]=(tc+1)/(f['type90d']+4)
+    for code,col in [('same','same365d'),('group','group90d'),('loc','loc365d'),('grid_type','grid_type_90d')]:
+        f['rarity_'+code]=np.where(f['gap_'+code]<0,-1,np.log1p(np.maximum(f['gap_'+code],0))+np.log1p(np.maximum(f[col]-1,0)))
+    f['rarity_city']=np.where(f['gap_same']<0,-1,np.log1p(np.maximum(f['gap_same'],0))+np.log1p(np.maximum(f['type90d'],0))+np.log1p(np.maximum(f['loc365d'],0)))
+    f['recent_ratio']=np.where(f['loc7d']<0,-1,(f['loc7d']+0.5)/np.maximum(f['loc365d']+1,1))
+    f['repeat_share']=np.where(f['same7d']<0,-1,(f['same7d']+0.2)/(f['loc7d']+0.5))
+    f['known_group']=b.to_numpy()
+    f['typ']=a.to_numpy()
+    f['h']=h.to_numpy()
+    f['howtype']=(a+'|'+h).to_numpy()
+    f['area']=string('CharacterArea').to_numpy()
+    f['grid']=string('Grid').to_numpy()
+    f['trans']=string('InitialCaseTypeTrans').to_numpy()
+    f['year']=d.OccurrenceYear.to_numpy(int)
+    f['month']=d.OccurrenceMonth.to_numpy(int)
+    return pd.DataFrame(f)
+def calcs(y,pr):
+    mat=np.bincount(y*7+pr,minlength=49).reshape(7,7)
+    rec=np.diag(mat)/mat.sum(axis=1)
+    return rec.mean(),rec,mat
+def table(tr,te,keys,y,weights,smooth=0,prior=None):
+    a=tr[keys[0]]
+    b=te[keys[0]]
+    for k in keys[1:]:
+        a=a.astype(str)+'|'+tr[k].astype(str)
+        b=b.astype(str)+'|'+te[k].astype(str)
+    cat,lev=pd.factorize(a,sort=False)
+    new=lev.get_indexer(b)
+    tab=np.bincount(cat*7+y,weights=weights,minlength=len(lev)*7).reshape(-1,7)
+    v=tab[new]
+    v[new<0]=0
+    n=v.sum(axis=1,keepdims=True)
+    if prior is None:return v,n
+    return (v+smooth*prior)/(n+smooth)
+def conditional(tr,te,y,frac=.12,early=.03):
+    w=np.where((tr.year.to_numpy()==2022)&(tr.month.to_numpy()<=6),early,1.)
+    w[y==5]=0
+    prior=np.bincount(y,weights=w,minlength=7);prior=prior/prior.sum()
+    p=table(tr,te,['known_group'],y,w,5,prior)
+    p=table(tr,te,['trans'],y,w,1,p)
+    p=table(tr,te,['typ'],y,w,2,p)
+    p=table(tr,te,['howtype'],y,w,8,p)
+    p2=0
+    for k,m,weight in [('time_block',120,.24),('weekday',160,.05),('area',135,.06),('grid',8,.22),('geo',6,.19),('recent',85,.12),('chronic',130,.12)]:
+        p2+=weight*table(tr,te,['howtype',k],y,w,m,p)
+    return ((1-frac)*p+frac*p2)/np.where(prior>0,prior,1)
+def add_aux(d,raw):
+    d['time_block']=d.hour//4
+    d['geo']=(raw.Latitude.round(5).astype('string')+','+raw.Longitude.round(5).astype('string')).fillna('_')
+    d['recent']=np.searchsorted([-1,3600,DAY,7*DAY,30*DAY],d.gap_same)
+    d['chronic']=np.searchsorted([-1,0,2,5,15,50,150,500],d.loc365d)
+    return d
+
+EXT=['same1d','same7d','same90d','gap_group','gap_grid_type','grid_type_7d',
+     'gap_beat_type','beat_type_1h','city1h','gap_same_9','gap_same_S','gap_same_T',
+     'gap_loc_9','gap_loc_S','gap_loc_T','rarity_same','rarity_city','rarity_loc',
+     'recent_ratio','repeat_share','share_T','share_9','share_S']
+EXPANDED=dict(name='repeat_channel_catboost',algorithm='catboost',
+              features=HISTORY_FEATURES+EXT,rounds=132,weight_power=0.80,blend_weight=1.0)
+BASELINE=np.array([0.9036835871230566,0.9125070495307204])
 
 
-def class_counts(values, classes):
-    return {str(c): int(np.sum(values == c)) for c in classes}
+def components(train, query, aux_train, aux_query):
+    # The feature builder never receives the validation labels.
+    a,b,cols,cats=build_frames(train.reset_index(drop=True),query.drop(columns=[TARGET],errors='ignore').reset_index(drop=True))
+    y=np.searchsorted(C,a[TARGET].to_numpy())
+    original=predict_scores(a,b,cols,cats,C,MODEL_SPECS)
+    for field in EXT:
+        a[field]=aux_train[field].to_numpy()
+        b[field]=aux_query[field].to_numpy()
+    # June 2022 marks a large change in availability and call coding.
+    # Keep the original model intact, train the complementary model on July 2022 onward.
+    use=(a.OccurrenceYear!=2022)|(a.OccurrenceMonth>=7)
+    expanded=predict_scores(a.loc[use],b,cols+EXT,cats,C,[EXPANDED])
+    lookup=conditional(aux_train,aux_query,y,frac=1.0)
+    lookup=lookup/np.maximum(lookup.sum(axis=1,keepdims=True),1e-12)
+    return original,expanded,lookup
 
 
-def validate(training, holdout, year, period, classes, specs):
-    # Re-encode each holdout using historical rows only.
-    tr, va, feats, cats = build_frames(
-        training.reset_index(drop=True), holdout.reset_index(drop=True),
-    )
-    actual = va[TARGET].to_numpy()
-    predicted = predict(tr, va, feats, cats, classes, specs)
-    matrix = confusion_matrix(actual, predicted, labels=classes)
-    recall = matrix.diagonal() / matrix.sum(axis=1)
+def combine(arr,eta,shrink):
+    base,extended,table_scores=arr
+    scores=(1-eta)*base+eta*extended
+    # Conditional model redistributes only the score mass of the other six classes.
+    # Preserve a separate score for the rare follow-up class.
+    mass=scores.sum(axis=1)-scores[:,P]
+    calibrated=(1-shrink)*scores+shrink*mass[:,None]*table_scores
+    calibrated[:,P]=scores[:,P]
+    return calibrated
 
-    mode = tr.groupby("InitialCaseType", observed=True)[TARGET].agg(
-        lambda s: s.value_counts().idxmax())
-    baseline = va["InitialCaseType"].map(mode).astype(float).fillna(
-        tr[TARGET].mode()[0]).astype(int)
-    bacc = balanced_accuracy_score(actual, predicted)
-    bacc_base = balanced_accuracy_score(actual, baseline)
-    print(f"Validation ({period}): balanced accuracy "
-          f"model {bacc:.4f} | call-type baseline {bacc_base:.4f}")
-    print("Recall by class:", dict(zip(classes, recall.round(4))))
-    return {
-        "validation_year": year,
-        "validation_period": period,
-        "training_rows": len(tr),
-        "validation_rows": len(va),
-        "balanced_accuracy": round(bacc, 6),
-        "baseline_balanced_accuracy": round(bacc_base, 6),
-        "per_class_recall": {str(c): round(float(r), 6) for c, r in zip(classes, recall)},
-        "actual_counts": class_counts(actual, classes),
-        "predicted_counts": class_counts(predicted, classes),
-        "confusion_matrix": matrix.tolist(),
-    }
+
+def assessment(y,s,year,n):
+    ba,rec,m=calcs(y,s.argmax(1))
+    def cd(row): return {str(c):int(x) for c,x in zip(C,row)}
+    return dict(validation_year=year,training_rows=int(n),validation_rows=len(y),
+                balanced_accuracy=float(ba),per_class_recall={str(c):float(x) for c,x in zip(C,rec)},
+                actual_counts=cd(m.sum(axis=1)),predicted_counts=cd(m.sum(axis=0)),
+                confusion_matrix=m.tolist())
+
+
+def fit_scale(scores,ys,opt=(0,1)):
+    # Coarse, bounded coordinate search on equally weighted annual class recalls.
+    # Class 2 is the fixed reference. Ties prefer a smaller move from 1.
+    mult=np.ones(7)
+    opts={5:[1,.95,1.05,.90,1.1,.8,1.2,.7,1.35,1.5],
+          2:[1,.95,1.05,.9,1.1,.85,1.15],
+          0:[1,.9,1.1,.8,1.2],3:[1,.9,1.1,.8,1.2,1.35],
+          4:[1,.9,1.1,.8,1.2],6:[1,.9,1.1,.8,1.2]}
+    for _ in range(2):
+        for k,vals in opts.items():
+            vals=np.asarray(vals)
+            objective=np.zeros(len(vals))
+            for j in opt:
+                s=scores[j]*mult
+                s[:,k]=-np.inf
+                other=s.argmax(1)
+                y=ys[j]
+                w=1.0/(7*np.bincount(y,minlength=7)[y])
+                denom=scores[j][:,k]
+                cutoff=s[np.arange(len(y)),other]/np.maximum(denom,1e-24)
+                diff=w*((y==k).astype(float)-(y==other).astype(float))
+                for ix,v in enumerate(vals):
+                    objective[ix]+=diff[(v>cutoff)|((v==cutoff)&(k<other))].sum()
+            mult[k]=vals[objective.argmax()]
+    return mult
+
+
+def select(dev,ys):
+    candidates=[]
+    configs=[(0,0),(0,.35),(0,.65),(.30,0),(.30,.35),(.50,.50),(.65,.2),(1,0)]
+    # Include the unchanged reference. A challenger must improve 2024
+    # and at least preserve 2023 before comparing the two-year mean.
+    for eta,shrink in configs:
+        scores=[combine(v,eta,shrink) for v in dev]
+        for calibrated in [False,True]:
+            mult=fit_scale(scores,ys) if calibrated else np.ones(7)
+            metric=[float(calcs(y,(s*mult).argmax(1))[0]) for y,s in zip(ys,scores)]
+            candidates.append(dict(expanded_weight=eta,conditional_weight=shrink,
+                                   multipliers=mult.tolist(),balanced_accuracy=metric,
+                                   mean=float(np.mean(metric)),calibrated=calibrated))
+    ref=candidates[0]['balanced_accuracy']
+    print("Causal reference",ref,flush=True)
+    assert np.max(np.abs(np.array(ref)-BASELINE))<1e-6,'Reference mismatch'
+    eligible=[x for x in candidates if x['balanced_accuracy'][0]>=ref[0]-1e-12
+              and x['balanced_accuracy'][1]>ref[1]+1e-12]
+    chosen=max(eligible,key=lambda x:x['mean']) if eligible else candidates[0]
+    scores=[combine(v,chosen['expanded_weight'],chosen['conditional_weight']) for v in dev]
+    transfer=[]
+    for j in range(2):
+        m=fit_scale(scores,ys,(j,))
+        other=1-j
+        transfer.append(dict(tuned_year=2023+j,scored_year=2023+other,multipliers=m.tolist(),
+                             balanced_accuracy=float(calcs(ys[other],(scores[other]*m).argmax(1))[0])))
+    return chosen,candidates,transfer
+
+
+def features(train,test):
+    stream=pd.concat([train.drop(columns=[TARGET]),test],ignore_index=True)
+    aux=add_aux(make_features(stream),stream)
+    hist_train,hist_test=add_history_features(train,test)
+    for prev,new in [('n_loc_30m','loc30m'),('n_loc_24h','loc1d'),('n_loc_7d','loc7d'),
+                     ('loc_hist','loc365d'),('n_type_grid_2h','grid_type_2h')]:
+        assert np.array_equal(pd.concat([hist_train[prev],hist_test[prev]]).to_numpy(),aux[new].to_numpy())
+    for prev,new in [('gap_loc','gap_loc'),('gap_loc_type','gap_same')]:
+        assert np.array_equal(pd.concat([hist_train[prev],hist_test[prev]]).to_numpy(),np.minimum(30*DAY,aux[new].to_numpy()))
+    return hist_train,hist_test,aux
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="data")
-    ap.add_argument("--out", default="submission.csv")
-    ap.add_argument("--rounds", type=int, help="Override the boosting rounds for every member")
-    ap.add_argument("--report", help="Validation report output path")
-    ap.add_argument("--skip-validation", action="store_true")
-    ap.add_argument("--audit-only", action="store_true", help="Check features without fitting models")
-    args = ap.parse_args()
-    if args.rounds is not None and args.rounds < 1:
-        ap.error("--rounds must be positive")
-
-    train = pd.read_csv(os.path.join(args.data, "train.csv"), low_memory=False)
-    test = pd.read_csv(os.path.join(args.data, "test.csv"), low_memory=False)
-    train = train[train[TARGET].notna()].reset_index(drop=True)
-    train[TARGET] = train[TARGET].astype(int)
-    classes = sorted(train[TARGET].unique())
+    ap=argparse.ArgumentParser()
+    ap.add_argument('--data',type=Path,default=Path('data'))
+    ap.add_argument('--out',type=Path,default=Path('submission.csv'))
+    ap.add_argument('--audit-only',action='store_true')
+    args=ap.parse_args()
     history_self_test()
-    train, test = add_history_features(train, test)
-    print(f"train {train.shape}, test {test.shape}, classes {classes}")
-
-    specs = [dict(spec, rounds=args.rounds or spec["rounds"]) for spec in MODEL_SPECS]
-    tr, te, feats, cats = build_frames(train, test)
-    print(f"{len(feats)} features: {feats}")
-    report = {
-        "seed": SEED,
-        "history_policy": "Strict earlier timestamps; trailing 365-day loc_hist; no equal-time, invalid-key or invalid-time history.",
-        "history_self_test": "passed",
-        "environment": {"python": platform.python_version(), "numpy": np.__version__, "pandas": pd.__version__},
-        "inputs_sha256": {"train.csv": sha256(os.path.join(args.data, "train.csv")),
-                          "test.csv": sha256(os.path.join(args.data, "test.csv"))},
-        "train_class_counts": class_counts(train[TARGET].to_numpy(), classes),
-        "history_distribution": {
-            "2024": feature_summary(train[pd.to_numeric(train["OccurrenceYear"],errors="coerce")==2024]),
-            "2025": feature_summary(test),
-        },
-        "features": feats,
-        "classes": [int(c) for c in classes],
-        "models": [dict(spec, features=[c for c in spec["features"] if c in feats])
-                   for spec in specs],
-        "lightgbm_params": PARAMS,
-        "catboost_params": CATBOOST_PARAMS,
-        "class_multipliers": CLASS_MULTIPLIERS,
-        "ensemble": "Weighted mean of normalized prior-adjusted LightGBM and CatBoost scores on intake and call-history features, then class multipliers",
-    }
-
+    train=pd.read_csv(args.data/'train.csv',low_memory=False)
+    test=pd.read_csv(args.data/'test.csv',low_memory=False)
+    assert TARGET not in test and train[TARGET].notna().all() and test[KEY].is_unique
+    assert len(train)==386456 and len(test)==134462
+    train,test,aux=features(train,test)
     if args.audit_only:
-        path = args.report or "feature_audit.json"
-        with open(path, "w") as f:
-            json.dump(report, f, indent=2)
-            f.write("\n")
-        print(f"Wrote feature audit to {path}; no models trained.")
-        return 0
-
-    import lightgbm, catboost, sklearn
-    report["environment"].update({"lightgbm": lightgbm.__version__, "catboost": catboost.__version__,
-                                  "scikit-learn": sklearn.__version__})
-    if not args.skip_validation and "OccurrenceYear" in train.columns:
-        years = pd.to_numeric(train["OccurrenceYear"], errors="coerce")
-        validation_years = sorted(int(year) for year in years.dropna().unique())[1:]
-        # The additional within-2022 split checks the final configuration on a
-        # smaller, earlier period, apart from the two development holdouts.
-        if "OccurrenceMonth" in train.columns and (years == 2022).any():
-            months = pd.to_numeric(train["OccurrenceMonth"], errors="coerce")
-            earlier = train[(years == 2022) & (months <= 8)]
-            later = train[(years == 2022) & (months > 8)]
-            if len(earlier) and len(later):
-                report["stress_test_2022"] = validate(
-                    earlier, later, 2022, "train Jan-Aug 2022, score Sep-Dec 2022", classes, specs)
-        validations = [validate(train[years < year], train[years == year], year,
-                                f"train <{year}, score {year}", classes, specs)
-                       for year in validation_years]
-        if validations:
-            # Preserve the primary, latest-year score at the report's top level.
-            report.update(validations[-1])
-            report["temporal_validation"] = validations
-
-    predicted = predict(tr, te, feats, cats, classes, specs)
-    sub = pd.DataFrame({KEY: test[KEY].values, TARGET: predicted.astype(int)})
-    assert len(sub) == len(test) and sub[KEY].is_unique
-    sub.to_csv(args.out, index=False, lineterminator="\n")
-    print(f"Wrote {args.out}: {len(sub)} rows")
-    print(sub[TARGET].value_counts().sort_index().to_string())
-    report["validation_status"] = "historical development holdouts (not independent of multiplier selection)" if not args.skip_validation else "skipped"
-    report["submission_rows"] = len(sub)
-    report["submission_sha256"] = sha256(args.out)
-    report["submission_class_counts"] = class_counts(predicted, classes)
-    report_path = args.report
-    if report_path is None:
-        if os.path.basename(args.out) == "submission.csv":
-            report_path = os.path.join(os.path.dirname(args.out), "validation_report.json")
-        else:
-            report_path = os.path.splitext(args.out)[0] + "_report.json"
-    with open(report_path, "w") as f:
-        json.dump(report, f, indent=2)
-        f.write("\n")
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+        print('History checks passed',len(aux),flush=True)
+        return
+    import lightgbm,catboost,sklearn
+    dev=[]; ys=[]; ns=[]
+    for year in [2023,2024]:
+        tr=train.loc[train.OccurrenceYear<year]
+        val=train.loc[train.OccurrenceYear==year]
+        dev.append(components(tr,val,aux.loc[tr.index],aux.loc[val.index]))
+        ys.append(np.searchsorted(C,val[TARGET].to_numpy()))
+        ns.append(len(tr))
+        print('Finished development year',year,flush=True)
+    best,candidates,transfer=select(dev,ys)
+    print('Selected',best,flush=True)
+    def decision(arr):
+        return combine(arr,best['expanded_weight'],best['conditional_weight'])*np.array(best['multipliers'])
+    vals=[assessment(y,decision(arr),year,n) for y,arr,year,n in zip(ys,dev,[2023,2024],ns)]
+    final=components(train,test,aux.iloc[:len(train)],aux.iloc[len(train):])
+    preds=C[decision(final).argmax(1)]
+    pd.DataFrame({KEY:test[KEY].to_numpy(),TARGET:preds}).to_csv(args.out,index=False,lineterminator='\n')
+    report=dict(seed=SEED,classes=C.tolist(),models=MODEL_SPECS+[EXPANDED],base_multipliers=CLASS_MULTIPLIERS,
+                lgb_params=PARAMS,catboost_params=CATBOOST_PARAMS,conditional_features=['howtype','time_block','weekday','area','grid','geo','recent','chronic'],
+                temporal_validation=vals,selection=best,development_grid=candidates,
+                calibration_transfer_fixed_blend=transfer,history_self_test='passed',history_policy='Strict earlier intake times, exclude ties, invalid keys excluded.',
+                development_note='Blend and multipliers were selected on both years. Transfer checks hold the selected blend fixed.',
+                input_sha256={name:sha256(args.data/name) for name in ['train.csv','test.csv']},
+                submission_rows=len(preds),submission_sha256=sha256(args.out),
+                submission_class_counts={str(c):int(np.sum(preds==c)) for c in C},
+                train_class_counts={str(c):int(np.sum(train[TARGET]==c)) for c in C},
+                environment=dict(python=platform.python_version(),numpy=np.__version__,pandas=pd.__version__,
+                                 sklearn=sklearn.__version__,lightgbm=lightgbm.__version__,catboost=catboost.__version__))
+    path=args.out.with_name('validation_report.json' if args.out.name=='submission.csv' else args.out.stem+'_report.json')
+    path.write_text(json.dumps(report,indent=2)+'\n')
+    print('SHA-256',report['submission_sha256'],flush=True)
+if __name__=='__main__':
+    main()

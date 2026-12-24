@@ -1,0 +1,99 @@
+name: Two-year priority model verification
+on:
+  push:
+    branches: [refine-3-verified]
+    paths: ['run.py', 'requirements.txt', '.github/workflows/priority-verification.yml']
+permissions:
+  contents: read
+jobs:
+  fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      matrix:
+        replica: [first, second]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.18'
+      - run: python -m pip install -r requirements.txt
+      - name: Fit, calibrate and predict from competition inputs
+        run: python -u run.py --data data --out submission.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fit-${{ matrix.replica }}
+          path: |
+            submission.csv
+            validation_report.json
+          retention-days: 3
+  verify:
+    needs: fit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: fit-first
+          path: run1
+      - uses: actions/download-artifact@v4
+        with:
+          name: fit-second
+          path: run2
+      - name: Compare independent CSVs and accept only an improvement
+        run: |
+          python verify_match.py run1/submission.csv run2/submission.csv
+          python - <<'PY'
+          import csv, hashlib, json, shutil, collections
+          from pathlib import Path
+          r=json.loads(Path('run1/validation_report.json').read_text())
+          r2=json.loads(Path('run2/validation_report.json').read_text())
+          assert r['temporal_validation']==r2['temporal_validation']
+          assert r['selection']==r2['selection']
+          h=hashlib.sha256(Path('run1/submission.csv').read_bytes()).hexdigest()
+          assert h==r['submission_sha256']==r2['submission_sha256']
+          vs=r['temporal_validation']
+          print('Development and settings',r['selection'],r['calibration_transfer_fixed_blend'])
+          assert vs[0]['balanced_accuracy']>=.9036835871230566 and vs[1]['balanced_accuracy']>.9125070495307204
+          with open('data/test.csv') as t, open('run1/submission.csv') as p:
+              x=list(csv.DictReader(p))
+              assert len(x)==134462 and list(x[0])==['PrimaryKey','Priority']
+              assert len({row['PrimaryKey'] for row in x})==len(x)
+              assert all(a['PrimaryKey']==b['PrimaryKey'] for a,b in zip(csv.DictReader(t),x,strict=True))
+              assert collections.Counter(row['Priority'] for row in x)==r['submission_class_counts']
+              assert all(row['Priority'] in '1234569' and len(row['Priority'])==1 for row in x)
+          shutil.copyfile('run1/submission.csv','submission.csv')
+          r['independent_clean_checkouts_byte_identical']=True
+          Path('validation_report.json').write_text(json.dumps(r,indent=2)+'\n')
+          for name in ['README.md','AUDIT_REPORT.md']:
+              doc=Path(name).read_text()
+              doc=doc.replace('AWAITING VERIFICATION','Two independent clean checkouts produced identical CSV bytes and validation matrices.')
+              doc=doc.replace('CSV_DIGEST',h)
+              for v in vs:
+                  doc=doc.replace('BA_'+str(v['validation_year']),format(v['balanced_accuracy'],'.6f'))
+              doc+='\n\n## Verified settings\n\n```json\n'+json.dumps(r['selection'],indent=2)+'\n```\n'
+              doc+='\n| Priority | 2023 recall | 2024 recall | Test predictions |\n|---|---:|---:|---:|\n'
+              for c,n in r['submission_class_counts'].items():
+                  doc+=f"| {c} | {vs[0]['per_class_recall'][c]:.2%} | {vs[1]['per_class_recall'][c]:.2%} | {n:,} |\n"
+              Path(name).write_text(doc)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-priority
+          path: |
+            run.py
+            submission.csv
+            validation_report.json
+            requirements.txt
+            verify_match.py
+            README.md
+            AUDIT_REPORT.md
+      - name: Publish only the verified branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add submission.csv validation_report.json README.md AUDIT_REPORT.md
+          git commit -m "Publish verified two-year model outputs"
+          git push origin HEAD:refs/heads/refine-3-verified
