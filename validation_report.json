@@ -1,331 +1,209 @@
 {
-  "seed": 42,
-  "features": [
-    "InitialCaseType",
-    "InitialCaseTypeTrans",
-    "InitialCaseTypeGroup",
-    "HowReceived",
-    "CallReceivedType",
-    "CallReceivedGroup",
-    "Type_x_How",
-    "OccurrenceHour",
-    "OccurrenceWeekday",
-    "CharacterArea",
-    "lat_missing",
-    "n_loc_24h",
-    "n_loc_30m",
-    "n_type_grid_2h",
-    "loc_hist",
-    "gap_loc",
-    "n_loc_7d",
-    "gap_loc_type"
-  ],
-  "classes": [
-    1,
-    2,
-    3,
-    4,
-    5,
-    6,
-    9
-  ],
-  "models": [
-    {
-      "name": "history_lightgbm",
-      "algorithm": "lightgbm",
-      "features": [
-        "InitialCaseType",
-        "InitialCaseTypeTrans",
-        "InitialCaseTypeGroup",
-        "HowReceived",
-        "CallReceivedType",
-        "CallReceivedGroup",
-        "Type_x_How",
-        "OccurrenceHour",
-        "OccurrenceWeekday",
-        "CharacterArea",
-        "lat_missing",
-        "n_loc_24h",
-        "n_loc_30m",
-        "n_type_grid_2h",
-        "loc_hist",
-        "gap_loc",
-        "n_loc_7d",
-        "gap_loc_type"
-      ],
-      "rounds": 100,
-      "weight_power": 0.5,
-      "blend_weight": 0.3333333333333333
-    },
-    {
-      "name": "history_catboost",
-      "algorithm": "catboost",
-      "features": [
-        "InitialCaseType",
-        "InitialCaseTypeTrans",
-        "InitialCaseTypeGroup",
-        "HowReceived",
-        "CallReceivedType",
-        "CallReceivedGroup",
-        "Type_x_How",
-        "lat_missing",
-        "n_loc_24h",
-        "n_loc_30m",
-        "n_type_grid_2h",
-        "loc_hist",
-        "gap_loc",
-        "n_loc_7d",
-        "gap_loc_type"
-      ],
-      "rounds": 120,
-      "weight_power": 1.0,
-      "blend_weight": 0.6666666666666666
-    }
-  ],
-  "lightgbm_params": {
-    "objective": "multiclass",
-    "learning_rate": 0.05,
-    "num_leaves": 15,
-    "min_child_samples": 500,
-    "cat_l2": 50,
-    "feature_fraction": 0.8,
-    "bagging_fraction": 0.8,
-    "bagging_freq": 1,
-    "lambda_l2": 1.0,
-    "max_cat_to_onehot": 8,
-    "cat_smooth": 50,
-    "seed": 42,
-    "bagging_seed": 42,
-    "feature_fraction_seed": 42,
-    "data_random_seed": 42,
-    "deterministic": true,
-    "force_row_wise": true,
-    "num_threads": 1,
-    "verbose": -1
-  },
-  "catboost_params": {
-    "loss_function": "MultiClass",
-    "depth": 5,
-    "learning_rate": 0.075,
-    "l2_leaf_reg": 5,
-    "one_hot_max_size": 16,
-    "max_ctr_complexity": 1,
-    "random_seed": 42,
-    "thread_count": 1,
-    "allow_writing_files": false,
-    "verbose": false,
-    "task_type": "CPU"
-  },
-  "class_multipliers": {
-    "1": 0.72,
-    "2": 1.0,
-    "3": 0.8,
-    "4": 0.44,
-    "5": 1.13,
-    "6": 1.0,
-    "9": 1.0
-  },
-  "ensemble": "Weighted mean of normalized prior-adjusted LightGBM and CatBoost scores on intake and call-history features, then class multipliers",
-  "stress_test_2022": {
-    "validation_year": 2022,
-    "validation_period": "train Jan-Aug 2022, score Sep-Dec 2022",
-    "training_rows": 55597,
-    "validation_rows": 47439,
-    "balanced_accuracy": 0.897062,
-    "baseline_balanced_accuracy": 0.799167,
-    "per_class_recall": {
-      "1": 0.995345,
-      "2": 0.858231,
-      "3": 0.839479,
-      "4": 0.951161,
-      "5": 0.97745,
-      "6": 0.670886,
-      "9": 0.986885
-    },
-    "actual_counts": {
-      "1": 1289,
-      "2": 31650,
-      "3": 8055,
-      "4": 3317,
-      "5": 2439,
-      "6": 79,
-      "9": 610
-    },
-    "predicted_counts": {
-      "1": 1399,
-      "2": 27922,
-      "3": 9006,
-      "4": 3412,
-      "5": 2411,
-      "6": 2678,
-      "9": 611
-    },
-    "confusion_matrix": [
-      [
-        1283,
-        1,
-        1,
-        0,
-        0,
-        4,
-        0
-      ],
-      [
-        100,
-        27163,
-        2211,
-        98,
-        9,
-        2067,
-        2
-      ],
-      [
-        8,
-        738,
-        6762,
-        126,
-        10,
-        406,
-        5
-      ],
-      [
-        3,
-        8,
-        15,
-        3155,
-        7,
-        127,
-        2
-      ],
-      [
-        0,
-        3,
-        5,
-        28,
-        2384,
-        19,
-        0
-      ],
-      [
-        3,
-        7,
-        11,
-        4,
-        1,
-        53,
-        0
-      ],
-      [
-        2,
-        2,
-        1,
-        1,
-        0,
-        2,
-        602
+  "status": "pending corrected model training; no candidate submission",
+  "previous_main_reported": {
+    "2023": {
+      "validation_year": 2023,
+      "validation_period": "train <2023, score 2023",
+      "training_rows": 103036,
+      "validation_rows": 147346,
+      "balanced_accuracy": 0.866273,
+      "baseline_balanced_accuracy": 0.806826,
+      "per_class_recall": {
+        "1": 0.988503,
+        "2": 0.85596,
+        "3": 0.876718,
+        "4": 0.96556,
+        "5": 0.973011,
+        "6": 0.413265,
+        "9": 0.990894
+      },
+      "actual_counts": {
+        "1": 3653,
+        "2": 101312,
+        "3": 21828,
+        "4": 10598,
+        "5": 7892,
+        "6": 196,
+        "9": 1867
+      },
+      "predicted_counts": {
+        "1": 3899,
+        "2": 87978,
+        "3": 27127,
+        "4": 10976,
+        "5": 7784,
+        "6": 7585,
+        "9": 1997
+      },
+      "confusion_matrix": [
+        [
+          3611,
+          4,
+          3,
+          2,
+          0,
+          30,
+          3
+        ],
+        [
+          237,
+          86719,
+          7873,
+          290,
+          31,
+          6044,
+          118
+        ],
+        [
+          27,
+          1191,
+          19137,
+          349,
+          49,
+          1055,
+          20
+        ],
+        [
+          2,
+          19,
+          57,
+          10233,
+          19,
+          262,
+          6
+        ],
+        [
+          0,
+          4,
+          17,
+          84,
+          7679,
+          108,
+          0
+        ],
+        [
+          20,
+          34,
+          40,
+          16,
+          5,
+          81,
+          0
+        ],
+        [
+          2,
+          7,
+          0,
+          2,
+          1,
+          5,
+          1850
+        ]
       ]
-    ]
+    },
+    "2024": {
+      "validation_year": 2024,
+      "validation_period": "train <2024, score 2024",
+      "training_rows": 250382,
+      "validation_rows": 136074,
+      "balanced_accuracy": 0.870217,
+      "baseline_balanced_accuracy": 0.813762,
+      "per_class_recall": {
+        "1": 0.986874,
+        "2": 0.83726,
+        "3": 0.900898,
+        "4": 0.952791,
+        "5": 0.97515,
+        "6": 0.446602,
+        "9": 0.991944
+      },
+      "actual_counts": {
+        "1": 3657,
+        "2": 89517,
+        "3": 21725,
+        "4": 11841,
+        "5": 7163,
+        "6": 309,
+        "9": 1862
+      },
+      "predicted_counts": {
+        "1": 3896,
+        "2": 76065,
+        "3": 26552,
+        "4": 11758,
+        "5": 7093,
+        "6": 8815,
+        "9": 1895
+      },
+      "confusion_matrix": [
+        [
+          3609,
+          3,
+          5,
+          0,
+          0,
+          40,
+          0
+        ],
+        [
+          234,
+          74949,
+          6813,
+          215,
+          22,
+          7248,
+          36
+        ],
+        [
+          24,
+          1050,
+          19572,
+          210,
+          50,
+          810,
+          9
+        ],
+        [
+          0,
+          22,
+          60,
+          11282,
+          34,
+          442,
+          1
+        ],
+        [
+          3,
+          3,
+          25,
+          13,
+          6985,
+          132,
+          2
+        ],
+        [
+          26,
+          33,
+          73,
+          37,
+          2,
+          138,
+          0
+        ],
+        [
+          0,
+          5,
+          4,
+          1,
+          0,
+          5,
+          1847
+        ]
+      ]
+    }
   },
-  "validation_year": 2024,
-  "validation_period": "train <2024, score 2024",
-  "training_rows": 250382,
-  "validation_rows": 136074,
-  "balanced_accuracy": 0.911929,
-  "baseline_balanced_accuracy": 0.813762,
-  "per_class_recall": {
-    "1": 0.979218,
-    "2": 0.835685,
-    "3": 0.871392,
-    "4": 0.92906,
-    "5": 0.973614,
-    "6": 0.802589,
-    "9": 0.991944
-  },
-  "actual_counts": {
-    "1": 3657,
-    "2": 89517,
-    "3": 21725,
-    "4": 11841,
-    "5": 7163,
-    "6": 309,
-    "9": 1862
-  },
-  "predicted_counts": {
-    "1": 3837,
-    "2": 75798,
-    "3": 25798,
-    "4": 11419,
-    "5": 7043,
-    "6": 10316,
-    "9": 1863
-  },
-  "confusion_matrix": [
-    [
-      3581,
-      3,
-      5,
-      0,
-      0,
-      68,
-      0
-    ],
-    [
-      225,
-      74808,
-      6752,
-      199,
-      18,
-      7507,
-      8
-    ],
-    [
-      21,
-      937,
-      18931,
-      194,
-      33,
-      1604,
-      5
-    ],
-    [
-      1,
-      24,
-      61,
-      11001,
-      16,
-      737,
-      1
-    ],
-    [
-      3,
-      4,
-      21,
-      13,
-      6974,
-      146,
-      2
-    ],
-    [
-      6,
-      18,
-      24,
-      11,
-      2,
-      248,
-      0
-    ],
-    [
-      0,
-      4,
-      4,
-      1,
-      0,
-      6,
-      1847
-    ]
-  ],
-  "temporal_validation": [
-    {
+  "previous_refine2_reported": {
+    "2023": {
       "validation_year": 2023,
       "validation_period": "train <2023, score 2023",
       "training_rows": 103036,
@@ -425,7 +303,7 @@
         ]
       ]
     },
-    {
+    "2024": {
       "validation_year": 2024,
       "validation_period": "train <2024, score 2024",
       "training_rows": 250382,
@@ -525,15 +403,7 @@
         ]
       ]
     }
-  ],
-  "submission_rows": 134462,
-  "submission_class_counts": {
-    "1": 3330,
-    "2": 78711,
-    "3": 23372,
-    "4": 11809,
-    "5": 5538,
-    "6": 9550,
-    "9": 2152
-  }
+  },
+  "feature_diagnostics": "audit_diagnostics.json",
+  "verification": "Original and corrected fresh training reruns not completed."
 }

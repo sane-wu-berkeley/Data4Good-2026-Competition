@@ -7,8 +7,8 @@ Steps
 1. Read data/train.csv (2022-2024, labeled) and data/test.csv (2025, unlabeled).
 2. Build features available when a call comes in (call type, how it was
    received, time, place), plus call-history features: how many earlier calls
-   came from the same address in the last 30 minutes, 24 hours and 7 days,
-   the time since the previous call there, and whether the location is
+   came from the same obscured intersection in the last 30 minutes, 24 hours and 7 days,
+   the time since the strictly earlier call there, and whether the location is
    missing. History counts use earlier calls only (never later ones) and
    no Priority labels. No post-dispatch fields, no external data.
 3. Validate on past-to-future splits in 2022, 2023 and 2024.
@@ -17,14 +17,22 @@ Everything is seeded and single-threaded so reruns give identical output.
 """
 import argparse
 import json
+import hashlib
+import platform
 import os
 import random
 import sys
 
+# Set hash and native BLAS thread controls before importing numerical libraries.
+if __name__ == "__main__" and os.environ.get("PYTHONHASHSEED") != "42":
+    env = dict(os.environ, PYTHONHASHSEED="42")
+    os.execvpe(sys.executable, [sys.executable, *sys.argv], env)
+for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+            "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    os.environ[var] = "1"
+
 import numpy as np
 import pandas as pd
-import lightgbm as lgb
-from catboost import CatBoostClassifier, Pool
 from sklearn.metrics import balanced_accuracy_score, confusion_matrix
 
 SEED = 42
@@ -120,73 +128,138 @@ def add_time_features(df):
     return out
 
 
-def _past_count(t, key, window_s):
-    """For each row, the number of earlier rows with the same key within window_s seconds."""
-    out = np.zeros(len(t), dtype=np.int64)
-    df = pd.DataFrame({"t": t, "k": key, "i": np.arange(len(t))})
-    df = df.sort_values(["k", "t"], kind="mergesort")
-    tt, kk, ii = df["t"].values, df["k"].values, df["i"].values
+def _history_groups(t, key, valid):
+    """Yield sorted integer-second timestamps and original row positions by key.
+
+    Invalid timestamps/keys are excluded from both queries and reference history.
+    Stable ordering is not relied upon for ties: the upper bound is t < current.
+    """
+    positions = np.flatnonzero(valid)
+    frame = pd.DataFrame({"t": t[positions], "k": key[positions], "i": positions})
+    frame = frame.sort_values(["k", "t"], kind="mergesort")
+    tt, kk, ii = frame["t"].to_numpy(), frame["k"].to_numpy(), frame["i"].to_numpy()
+    if not len(tt):
+        return
     starts = np.r_[0, np.flatnonzero(kk[1:] != kk[:-1]) + 1]
-    ends = np.r_[starts[1:], len(kk)]
-    for s, e in zip(starts, ends):
-        seg = tt[s:e]
+    for start, end in zip(starts, np.r_[starts[1:], len(tt)]):
+        yield tt[start:end], ii[start:end]
+
+
+def _past_count(t, key, window_s, valid=None):
+    """Count calls in [t-window_s, t), never equal-time or future calls."""
+    if valid is None:
+        valid = np.ones(len(t), dtype=bool)
+    out = np.full(len(t), -1, dtype=np.int64)
+    for seg, idx in _history_groups(t, key, valid):
+        hi = np.searchsorted(seg, seg, side="left")
         lo = np.searchsorted(seg, seg - window_s, side="left")
-        out[ii[s:e]] = np.arange(e - s) - lo
+        out[idx] = hi - lo
     return out
 
 
-def _prev_gap(t, key, cap=30 * 86400):
-    """Seconds since the previous row with the same key (capped)."""
-    out = np.full(len(t), cap, dtype=np.int64)
-    df = pd.DataFrame({"t": t, "k": key, "i": np.arange(len(t))})
-    df = df.sort_values(["k", "t"], kind="mergesort")
-    tt, kk, ii = df["t"].values, df["k"].values, df["i"].values
-    same = np.r_[False, kk[1:] == kk[:-1]]
-    gap = np.r_[cap, tt[1:] - tt[:-1]]
-    out[ii] = np.where(same, np.minimum(gap, cap), cap)
+def _prev_gap(t, key, cap=30 * 86400, valid=None):
+    """Seconds since the strictly earlier call, capped at cap; invalid -> -1."""
+    if valid is None:
+        valid = np.ones(len(t), dtype=bool)
+    out = np.full(len(t), -1, dtype=np.int64)
+    for seg, idx in _history_groups(t, key, valid):
+        hi = np.searchsorted(seg, seg, side="left")
+        prior = seg[np.maximum(hi - 1, 0)]
+        out[idx] = np.where(hi > 0, np.minimum(seg - prior, cap), cap)
     return out
 
 
 def add_history_features(train, test):
-    """Call-history features computed over train and test calls together.
+    """Strictly chronological, label-free history from the intake stream.
 
-    Each count looks only backwards in time from the call (earlier calls at
-    the same address, or the same call type in the same grid), so it is known
-    when the call comes in. No Priority labels are used.
+    Coordinates are obscured intersections, not exact street addresses.
+    All rows at the same second receive history based only on earlier seconds.
+    loc_hist is a trailing 365-day frequency, not a full-fit-period frequency.
     """
     n_train = len(train)
-    df = pd.concat([train.drop(columns=[TARGET]), test], ignore_index=True)
-    dt = pd.to_datetime(df["OccurrenceDatetime"].astype(str).str.replace("+00", "", regex=False),
-                        errors="coerce")
-    t = dt.values.astype("datetime64[s]").astype(np.int64)
-    missing = df["Latitude"].isna().to_numpy()
-    loc = (df["Latitude"].round(5).astype(str) + "," + df["Longitude"].round(5).astype(str)).to_numpy()
-    grid = df["Grid"].astype(str).str.strip().to_numpy().astype(str)
-    ctype = df["InitialCaseType"].astype(str).str.strip().to_numpy().astype(str)
-    feats = pd.DataFrame(index=df.index)
+    raw = pd.concat([train.drop(columns=[TARGET], errors="ignore"),
+                     test.drop(columns=[TARGET], errors="ignore")], ignore_index=True)
+    dt = pd.to_datetime(raw["OccurrenceDatetime"], format="mixed", utc=True, errors="coerce")
+    time_valid = dt.notna().to_numpy()
+    t = dt.to_numpy(dtype="datetime64[s]").astype(np.int64)
+    t[~time_valid] = 0
+    lat = pd.to_numeric(raw["Latitude"], errors="coerce")
+    lon = pd.to_numeric(raw["Longitude"], errors="coerce")
+    missing = ~(np.isfinite(lat.to_numpy()) & np.isfinite(lon.to_numpy()))
+    loc = (lat.round(5).astype(str) + "," + lon.round(5).astype(str)).fillna("").to_numpy().astype(str)
+    grid_series = raw["Grid"].astype("string").str.strip()
+    type_series = raw["InitialCaseType"].astype("string").str.strip()
+    valid_grid = time_valid & grid_series.notna().to_numpy() & grid_series.ne("").fillna(False).to_numpy()
+    valid_type = type_series.notna().to_numpy() & type_series.ne("").fillna(False).to_numpy()
+    grid = grid_series.fillna("").to_numpy().astype(str)
+    ctype = type_series.fillna("").to_numpy().astype(str)
+    loc_valid = time_valid & ~missing
+    feats = pd.DataFrame(index=raw.index)
     feats["lat_missing"] = missing.astype(int)
     feats["loc_key"] = loc
-    feats["n_loc_24h"] = np.where(missing, -1, _past_count(t, loc, 86400))
-    feats["n_loc_30m"] = np.where(missing, -1, _past_count(t, loc, 1800))
-    feats["n_loc_7d"] = np.where(missing, -1, _past_count(t, loc, 7 * 86400))
-    feats["n_type_grid_2h"] = _past_count(t, np.char.add(np.char.add(ctype, "|"), grid), 7200)
-    feats["gap_loc"] = np.where(missing, -1, _prev_gap(t, loc))
-    feats["gap_loc_type"] = np.where(
-        missing, -1, _prev_gap(t, np.char.add(np.char.add(ctype, "|"), loc.astype(str))))
-    train = pd.concat([train, feats.iloc[:n_train].reset_index(drop=True)], axis=1)
+    for name, window in (("n_loc_24h",86400), ("n_loc_30m",1800),
+                         ("n_loc_7d",7*86400), ("loc_hist",365*86400)):
+        feats[name] = _past_count(t, loc, window, loc_valid)
+    feats["n_type_grid_2h"] = _past_count(
+        t, np.char.add(np.char.add(ctype, "|"), grid), 7200, valid_grid & valid_type)
+    feats["gap_loc"] = _prev_gap(t, loc, valid=loc_valid)
+    feats["gap_loc_type"] = _prev_gap(
+        t, np.char.add(np.char.add(ctype, "|"), loc), valid=loc_valid & valid_type)
+    train = pd.concat([train.reset_index(drop=True), feats.iloc[:n_train].reset_index(drop=True)], axis=1)
     test = pd.concat([test.reset_index(drop=True), feats.iloc[n_train:].reset_index(drop=True)], axis=1)
     return train, test
+
+
+def history_self_test():
+    # Unsorted inputs, repeated timestamp, boundary inclusion, missing key.
+    t = np.array([20, 10, 20, 30, 20, 99])
+    k = np.array(["a","a","a","a","b","a"])
+    valid = np.array([True,True,True,True,True,False])
+    expected = np.array([1,0,1,2,0,-1])
+    assert np.array_equal(_past_count(t,k,10,valid), expected)
+    assert np.array_equal(_prev_gap(t,k,100,valid), [10,100,10,10,100,-1])
+    # Permutation invariance, and no effect from appending strictly future rows.
+    order = np.array([2,5,4,0,3,1])
+    assert np.array_equal(_past_count(t[order],k[order],10,valid[order])[np.argsort(order)], expected)
+    assert np.array_equal(_past_count(np.r_[t,100],np.concatenate([k,["a"]]),10,np.r_[valid,True])[:-1],expected)
+    # End-to-end coordinate keys: do not coalesce distinct locations when a missing
+    # coordinate exists (some pandas string conversions truncate in this case).
+    toy = pd.DataFrame({
+        "OccurrenceDatetime": ["2025/01/01 00:00:00+00", "2025/01/01 00:00:01+00",
+                               "2025/01/01 00:00:02+00", "2025/01/01 00:00:03+00"],
+        "Latitude": [33.4, 33.5, np.nan, 33.4], "Longitude": [-111.9,-111.8,np.nan,-111.9],
+        "Grid": ["g1","g2",None,"g1"], "InitialCaseType": ["x","x","x","x"],
+    })
+    hist, _ = add_history_features(toy, toy.iloc[:0])
+    assert hist["n_loc_30m"].tolist() == [0,0,-1,1]
+    assert hist["loc_hist"].tolist() == [0,0,-1,1]
+    assert hist["n_type_grid_2h"].tolist() == [0,0,-1,1]
+
+
+def feature_summary(frame):
+    results = {}
+    for name in HISTORY_COLS:
+        v = frame[name].to_numpy()
+        good = v[v >= 0]
+        results[name] = {
+            "missing_fraction": round(float(np.mean(v < 0)), 6),
+            "mean": round(float(np.mean(good)), 6) if len(good) else None,
+            "median": float(np.median(good)) if len(good) else None,
+            "p90": float(np.quantile(good,0.9)) if len(good) else None,
+            "p99": float(np.quantile(good,0.99)) if len(good) else None,
+            "zero_fraction_valid": round(float(np.mean(good == 0)),6) if len(good) else None,
+        }
+    return results
+
+
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def build_frames(train, test):
     train = train.copy()
     test = test.copy()
-    if "loc_key" in train.columns and "loc_key" in test.columns:
-        # How often the address appears among the training (historical) calls.
-        counts = train["loc_key"].value_counts()
-        for d in (train, test):
-            d["loc_hist"] = np.where(d["lat_missing"] == 1, -1,
-                                     d["loc_key"].map(counts).fillna(0).to_numpy())
     cats = [c for c in CAT_COLS if c in train.columns and c in test.columns]
     nums = [c for c in NUM_COLS if c in train.columns and c in test.columns]
     train = add_time_features(train)
@@ -221,6 +294,8 @@ def build_frames(train, test):
 
 
 def predict_scores(train, test, feats, cats, classes, specs):
+    import lightgbm as lgb
+    from catboost import CatBoostClassifier, Pool
     y_idx = train[TARGET].map({c: i for i, c in enumerate(classes)}).values
     counts = np.bincount(y_idx, minlength=len(classes))
     frequencies = counts / counts.sum()
@@ -238,18 +313,18 @@ def predict_scores(train, test, feats, cats, classes, specs):
                 cat_train[column] = cat_train[column].astype(str)
                 cat_test[column] = cat_test[column].astype(str)
             dataset = Pool(cat_train, y_idx, cat_features=categorical,
-                           weight=class_weights[y_idx])
-            prediction_data = Pool(cat_test, cat_features=categorical)
+                           weight=class_weights[y_idx], thread_count=1)
+            prediction_data = Pool(cat_test, cat_features=categorical, thread_count=1)
             model = CatBoostClassifier(**CATBOOST_PARAMS, iterations=spec["rounds"])
             model.fit(dataset)
-            probabilities = model.predict_proba(prediction_data)
+            probabilities = model.predict_proba(prediction_data, thread_count=1)
         else:
             dataset = lgb.Dataset(train[features], label=y_idx,
                                   weight=class_weights[y_idx],
                                   categorical_feature=categorical)
             params = dict(PARAMS, num_class=len(classes)) | spec.get("params", {})
             model = lgb.train(params, dataset, num_boost_round=spec["rounds"])
-            probabilities = model.predict(test[features])
+            probabilities = model.predict(test[features], num_threads=1)
         # Undo the training weights and divide by the empirical class priors,
         # giving each member a comparable score for balanced accuracy.
         scores = probabilities / (class_weights * frequencies)
@@ -310,6 +385,7 @@ def main():
     ap.add_argument("--rounds", type=int, help="Override the boosting rounds for every member")
     ap.add_argument("--report", help="Validation report output path")
     ap.add_argument("--skip-validation", action="store_true")
+    ap.add_argument("--audit-only", action="store_true", help="Check features without fitting models")
     args = ap.parse_args()
     if args.rounds is not None and args.rounds < 1:
         ap.error("--rounds must be positive")
@@ -319,6 +395,7 @@ def main():
     train = train[train[TARGET].notna()].reset_index(drop=True)
     train[TARGET] = train[TARGET].astype(int)
     classes = sorted(train[TARGET].unique())
+    history_self_test()
     train, test = add_history_features(train, test)
     print(f"train {train.shape}, test {test.shape}, classes {classes}")
 
@@ -327,6 +404,16 @@ def main():
     print(f"{len(feats)} features: {feats}")
     report = {
         "seed": SEED,
+        "history_policy": "Strict earlier timestamps; trailing 365-day loc_hist; no equal-time, invalid-key or invalid-time history.",
+        "history_self_test": "passed",
+        "environment": {"python": platform.python_version(), "numpy": np.__version__, "pandas": pd.__version__},
+        "inputs_sha256": {"train.csv": sha256(os.path.join(args.data, "train.csv")),
+                          "test.csv": sha256(os.path.join(args.data, "test.csv"))},
+        "train_class_counts": class_counts(train[TARGET].to_numpy(), classes),
+        "history_distribution": {
+            "2024": feature_summary(train[pd.to_numeric(train["OccurrenceYear"],errors="coerce")==2024]),
+            "2025": feature_summary(test),
+        },
         "features": feats,
         "classes": [int(c) for c in classes],
         "models": [dict(spec, features=[c for c in spec["features"] if c in feats])
@@ -337,6 +424,17 @@ def main():
         "ensemble": "Weighted mean of normalized prior-adjusted LightGBM and CatBoost scores on intake and call-history features, then class multipliers",
     }
 
+    if args.audit_only:
+        path = args.report or "feature_audit.json"
+        with open(path, "w") as f:
+            json.dump(report, f, indent=2)
+            f.write("\n")
+        print(f"Wrote feature audit to {path}; no models trained.")
+        return 0
+
+    import lightgbm, catboost, sklearn
+    report["environment"].update({"lightgbm": lightgbm.__version__, "catboost": catboost.__version__,
+                                  "scikit-learn": sklearn.__version__})
     if not args.skip_validation and "OccurrenceYear" in train.columns:
         years = pd.to_numeric(train["OccurrenceYear"], errors="coerce")
         validation_years = sorted(int(year) for year in years.dropna().unique())[1:]
@@ -359,10 +457,13 @@ def main():
 
     predicted = predict(tr, te, feats, cats, classes, specs)
     sub = pd.DataFrame({KEY: test[KEY].values, TARGET: predicted.astype(int)})
-    sub.to_csv(args.out, index=False)
+    assert len(sub) == len(test) and sub[KEY].is_unique
+    sub.to_csv(args.out, index=False, lineterminator="\n")
     print(f"Wrote {args.out}: {len(sub)} rows")
     print(sub[TARGET].value_counts().sort_index().to_string())
+    report["validation_status"] = "historical development holdouts (not independent of multiplier selection)" if not args.skip_validation else "skipped"
     report["submission_rows"] = len(sub)
+    report["submission_sha256"] = sha256(args.out)
     report["submission_class_counts"] = class_counts(predicted, classes)
     report_path = args.report
     if report_path is None:
