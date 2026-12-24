@@ -1,4 +1,4 @@
-# Python 3.14.8 (refinement); baseline originally used 3.13.18
+# Python 3.13.18 (refine-2); earlier versions ran on 3.14.8
 numpy==2.5.3
 pandas==3.0.5
 scikit-learn==1.10.0

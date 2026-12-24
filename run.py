@@ -6,7 +6,11 @@ One command, from the competition files to the submission CSV:
 Steps
 1. Read data/train.csv (2022-2024, labeled) and data/test.csv (2025, unlabeled).
 2. Build features available when a call comes in (call type, how it was
-   received, time, place). No post-dispatch fields, no external data.
+   received, time, place), plus call-history features: how many earlier calls
+   came from the same address in the last 30 minutes, 24 hours and 7 days,
+   the time since the previous call there, and whether the location is
+   missing. History counts use earlier calls only (never later ones) and
+   no Priority labels. No post-dispatch fields, no external data.
 3. Validate on past-to-future splits in 2022, 2023 and 2024.
 4. Refit a calibrated ensemble on all of train.csv and predict test.csv.
 Everything is seeded and single-threaded so reruns give identical output.
@@ -40,30 +44,31 @@ CAT_COLS = [
 ]
 NUM_COLS = ["OccurrenceHour", "OccurrenceMonth", "OccurrenceWeek",
             "Latitude", "Longitude"]
+# Call-history features (see add_history_features); all use earlier calls only.
+HISTORY_COLS = ["lat_missing", "n_loc_24h", "n_loc_30m", "n_type_grid_2h",
+                "loc_hist", "gap_loc", "n_loc_7d", "gap_loc_type"]
+NUM_COLS = NUM_COLS + HISTORY_COLS
 CORE_FEATURES = [
     "InitialCaseType", "InitialCaseTypeTrans", "InitialCaseTypeGroup",
     "HowReceived", "CallReceivedType", "CallReceivedGroup", "Type_x_How",
 ]
 TIME_FEATURES = CORE_FEATURES + ["OccurrenceHour", "OccurrenceWeekday"]
-MODEL_FEATURES = TIME_FEATURES + ["CharacterArea"]
+AREA_FEATURES = TIME_FEATURES + ["CharacterArea"]
+HISTORY_FEATURES = AREA_FEATURES + HISTORY_COLS
+CAT_HISTORY_FEATURES = CORE_FEATURES + HISTORY_COLS
+MODEL_FEATURES = HISTORY_FEATURES
 
 # Diversify feature scope, boosting algorithm, regularization and the
 # strength of inverse-frequency weighting. All members use historical rows only.
 MODEL_SPECS = [
-    {"name": "intake", "algorithm": "lightgbm", "features": CORE_FEATURES,
-     "rounds": 50, "weight_power": 1.0, "blend_weight": 1 / 6},
-    {"name": "intake_time", "algorithm": "lightgbm", "features": TIME_FEATURES,
-     "rounds": 100, "weight_power": 0.5, "blend_weight": 1 / 6},
-    {"name": "intake_time_area", "algorithm": "lightgbm", "features": MODEL_FEATURES,
-     "rounds": 100, "weight_power": 1.0, "blend_weight": 1 / 6},
-    {"name": "regularized_intake_time", "algorithm": "lightgbm", "features": TIME_FEATURES,
-     "rounds": 25, "weight_power": 0.5, "blend_weight": 0.15,
-     "params": {"num_leaves": 12, "min_child_samples": 100, "cat_smooth": 100, "cat_l2": 100}},
-    {"name": "categorical_intake", "algorithm": "catboost", "features": CORE_FEATURES,
-     "rounds": 120, "weight_power": 1.0, "blend_weight": 0.35},
+    {"name": "history_lightgbm", "algorithm": "lightgbm", "features": HISTORY_FEATURES,
+     "rounds": 100, "weight_power": 0.5, "blend_weight": 1 / 3},
+    {"name": "history_catboost", "algorithm": "catboost", "features": CAT_HISTORY_FEATURES,
+     "rounds": 120, "weight_power": 1.0, "blend_weight": 2 / 3},
 ]
-# Coarse score multipliers selected on 2023 and 2024 development holdouts.
-CLASS_MULTIPLIERS = {1: 0.9, 2: 1.0, 3: 0.8, 4: 0.45, 5: 1.2, 6: 0.7, 9: 1.75}
+# Score multipliers tuned by coordinate ascent on the 2023 and 2024
+# development holdouts together (mean balanced accuracy), class 2 fixed at 1.
+CLASS_MULTIPLIERS = {1: 0.72, 2: 1.0, 3: 0.8, 4: 0.44, 5: 1.13, 6: 1.0, 9: 1.0}
 MIN_COUNT = 5  # categories seen fewer times in training become "RARE"
 
 PARAMS = dict(
@@ -115,7 +120,73 @@ def add_time_features(df):
     return out
 
 
+def _past_count(t, key, window_s):
+    """For each row, the number of earlier rows with the same key within window_s seconds."""
+    out = np.zeros(len(t), dtype=np.int64)
+    df = pd.DataFrame({"t": t, "k": key, "i": np.arange(len(t))})
+    df = df.sort_values(["k", "t"], kind="mergesort")
+    tt, kk, ii = df["t"].values, df["k"].values, df["i"].values
+    starts = np.r_[0, np.flatnonzero(kk[1:] != kk[:-1]) + 1]
+    ends = np.r_[starts[1:], len(kk)]
+    for s, e in zip(starts, ends):
+        seg = tt[s:e]
+        lo = np.searchsorted(seg, seg - window_s, side="left")
+        out[ii[s:e]] = np.arange(e - s) - lo
+    return out
+
+
+def _prev_gap(t, key, cap=30 * 86400):
+    """Seconds since the previous row with the same key (capped)."""
+    out = np.full(len(t), cap, dtype=np.int64)
+    df = pd.DataFrame({"t": t, "k": key, "i": np.arange(len(t))})
+    df = df.sort_values(["k", "t"], kind="mergesort")
+    tt, kk, ii = df["t"].values, df["k"].values, df["i"].values
+    same = np.r_[False, kk[1:] == kk[:-1]]
+    gap = np.r_[cap, tt[1:] - tt[:-1]]
+    out[ii] = np.where(same, np.minimum(gap, cap), cap)
+    return out
+
+
+def add_history_features(train, test):
+    """Call-history features computed over train and test calls together.
+
+    Each count looks only backwards in time from the call (earlier calls at
+    the same address, or the same call type in the same grid), so it is known
+    when the call comes in. No Priority labels are used.
+    """
+    n_train = len(train)
+    df = pd.concat([train.drop(columns=[TARGET]), test], ignore_index=True)
+    dt = pd.to_datetime(df["OccurrenceDatetime"].astype(str).str.replace("+00", "", regex=False),
+                        errors="coerce")
+    t = dt.values.astype("datetime64[s]").astype(np.int64)
+    missing = df["Latitude"].isna().to_numpy()
+    loc = (df["Latitude"].round(5).astype(str) + "," + df["Longitude"].round(5).astype(str)).to_numpy()
+    grid = df["Grid"].astype(str).str.strip().to_numpy().astype(str)
+    ctype = df["InitialCaseType"].astype(str).str.strip().to_numpy().astype(str)
+    feats = pd.DataFrame(index=df.index)
+    feats["lat_missing"] = missing.astype(int)
+    feats["loc_key"] = loc
+    feats["n_loc_24h"] = np.where(missing, -1, _past_count(t, loc, 86400))
+    feats["n_loc_30m"] = np.where(missing, -1, _past_count(t, loc, 1800))
+    feats["n_loc_7d"] = np.where(missing, -1, _past_count(t, loc, 7 * 86400))
+    feats["n_type_grid_2h"] = _past_count(t, np.char.add(np.char.add(ctype, "|"), grid), 7200)
+    feats["gap_loc"] = np.where(missing, -1, _prev_gap(t, loc))
+    feats["gap_loc_type"] = np.where(
+        missing, -1, _prev_gap(t, np.char.add(np.char.add(ctype, "|"), loc.astype(str))))
+    train = pd.concat([train, feats.iloc[:n_train].reset_index(drop=True)], axis=1)
+    test = pd.concat([test.reset_index(drop=True), feats.iloc[n_train:].reset_index(drop=True)], axis=1)
+    return train, test
+
+
 def build_frames(train, test):
+    train = train.copy()
+    test = test.copy()
+    if "loc_key" in train.columns and "loc_key" in test.columns:
+        # How often the address appears among the training (historical) calls.
+        counts = train["loc_key"].value_counts()
+        for d in (train, test):
+            d["loc_hist"] = np.where(d["lat_missing"] == 1, -1,
+                                     d["loc_key"].map(counts).fillna(0).to_numpy())
     cats = [c for c in CAT_COLS if c in train.columns and c in test.columns]
     nums = [c for c in NUM_COLS if c in train.columns and c in test.columns]
     train = add_time_features(train)
@@ -248,6 +319,7 @@ def main():
     train = train[train[TARGET].notna()].reset_index(drop=True)
     train[TARGET] = train[TARGET].astype(int)
     classes = sorted(train[TARGET].unique())
+    train, test = add_history_features(train, test)
     print(f"train {train.shape}, test {test.shape}, classes {classes}")
 
     specs = [dict(spec, rounds=args.rounds or spec["rounds"]) for spec in MODEL_SPECS]
@@ -262,7 +334,7 @@ def main():
         "lightgbm_params": PARAMS,
         "catboost_params": CATBOOST_PARAMS,
         "class_multipliers": CLASS_MULTIPLIERS,
-        "ensemble": "Weighted mean of normalized prior-adjusted LightGBM and CatBoost scores, then class multipliers",
+        "ensemble": "Weighted mean of normalized prior-adjusted LightGBM and CatBoost scores on intake and call-history features, then class multipliers",
     }
 
     if not args.skip_validation and "OccurrenceYear" in train.columns:
