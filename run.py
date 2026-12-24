@@ -557,7 +557,7 @@ def select(dev,ys):
 
 def features(train,test):
     stream=pd.concat([train.drop(columns=[TARGET]),test],ignore_index=True)
-    aux=add_aux(make_features(stream),stream)
+    aux=context(add_aux(make_features(stream),stream),stream)
     hist_train,hist_test=add_history_features(train,test)
     for prev,new in [('n_loc_30m','loc30m'),('n_loc_24h','loc1d'),('n_loc_7d','loc7d'),
                      ('loc_hist','loc365d'),('n_type_grid_2h','grid_type_2h')]:
@@ -565,6 +565,141 @@ def features(train,test):
     for prev,new in [('gap_loc','gap_loc'),('gap_loc_type','gap_same')]:
         assert np.array_equal(pd.concat([hist_train[prev],hist_test[prev]]).to_numpy(),np.minimum(30*DAY,aux[new].to_numpy()))
     return hist_train,hist_test,aux
+
+
+
+def context(d,raw):
+    dt=pd.to_datetime(raw.OccurrenceDatetime,format='mixed',utc=True)
+    t=dt.to_numpy(dtype='datetime64[s]').astype(np.int64)
+    base=t.min()-400*86400
+    stride=int(t.max()-base+10)
+    for key in ['geo','grid','tract']:
+        k=(raw.CensusTractID.astype('string').fillna('') if key=='tract' else d[key].replace('_',''))
+        g=pd.factorize(k,sort=False)[0].astype('int64')
+        valid=k.ne('').to_numpy()
+        v=g*stride+t-base
+        for tag,fil in [('Z',d.typ.str.endswith('Z')),('R',d.typ.str.endswith('R')),('new',d.typ.ne('SUPPLE')),('S',d.h.eq('S'))]:
+            ref=np.flatnonzero(valid & fil.to_numpy())
+            x=np.sort(v[ref])
+            if not len(x):
+                d['prior_'+key+tag]=np.where(valid,30*86400,-1)
+                continue
+            hi=np.searchsorted(x,v,side='left')
+            gap=np.where(valid,np.minimum(30*86400,np.where(hi>0,v-x[np.maximum(hi-1,0)],30*86400)),-1)
+            d['prior_'+key+tag]=gap
+    d['late']=np.cos((d.hour-1)*np.pi/12)
+    d['daylight']=np.sin((d.hour-1)*np.pi/12)
+    d['work']=((d.hour>=7)&(d.hour<18)&(d.weekday<5)).astype(int)
+    return d
+
+
+def contextual(tr,te,y):
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    w=np.where((tr.year.to_numpy()==2022)&(tr.month.to_numpy()<=6),.025,1.)
+    priors=np.bincount(y,weights=w,minlength=7)
+    priors=priors/priors.sum()
+    arr=[1,2,3,4]
+    tab=pd.DataFrame({'g':tr.howtype.to_numpy(),'c':y,'w':w}).pivot_table(index='g',columns='c',values='w',aggfunc='sum',fill_value=0)
+    sc=tab.to_numpy()/priors[None,:]
+    sc[:,5]=0
+    ids=np.sort(sc[:,arr],axis=1)[:,-2]
+    K=tab.index[(tab.sum(axis=1)>=70) & (ids>=sc.max(axis=1)*.085)&(np.sort(tab.to_numpy()[:,arr],axis=1)[:,-2]>=6)]
+    mt=tr.howtype.isin(K).to_numpy()&np.isin(y,arr)
+    me=te.howtype.isin(K).to_numpy()
+    X=tr[mt].copy()
+    Z=te[me].copy()
+    cols=['howtype','area','grid']
+    for c in cols:
+        kept=X[c].value_counts().nlargest(220).index
+        for a in [X,Z]:a[c]=kept.get_indexer(a[c])
+    cols+=['hour','weekday','late','daylight','work','loc365d','same365d','gap_loc','gap_same','gap_group','gap_grid_type','gap_beat_type','city1h','gap_same_9','gap_same_S','gap_loc_S','gap_loc_9','gap_loc_T','same7d','loc7d','recent_ratio','repeat_share','loc30m','grid1h']
+    cols+=[f for f in X.columns if f.startswith(('prior_geo','prior_grid','prior_tract'))]
+    preds=[]
+    for seed in (42,43):
+        model=HistGradientBoostingClassifier(categorical_features=[0,1,2],min_samples_leaf=45,max_leaf_nodes=8,max_iter=75,l2_regularization=6,learning_rate=.085,random_state=seed,early_stopping=False,max_features=.8)
+        model.fit(X[cols].to_numpy(np.float64),y[mt],sample_weight=w[mt])
+        preds.append(model.predict_proba(Z[cols].to_numpy(np.float64)))
+    prob=np.mean(preds,axis=0)/priors[arr]
+    out=np.zeros((len(te),7))
+    out[np.ix_(me,arr)]=prob/prob.sum(axis=1,keepdims=True)
+    return out
+
+def rare_model(tr,te,y):
+    """Estimate relative risk of class 6 using only older labeled training rows."""
+    from catboost import CatBoostClassifier,Pool
+    w=np.where((tr.year.to_numpy()==2022)&(tr.month.to_numpy()<=6),.05,1.)
+    prior=np.bincount(y,weights=w,minlength=7)/w.sum()
+    z=(y==P).astype(int)
+    cats=['typ','h','howtype','known_group','area']
+    cols=cats+['is_T','hour','work','missing','gap_same','gap_loc','gap_group',
+               'gap_grid_type','gap_beat_type','same7d','same365d','loc7d','loc365d',
+               'gap_loc_T','gap_loc_S','gap_loc_9','gap_same_9','gap_same_S','gap_same_T',
+               'rarity_loc','rarity_same','rarity_city','grid_type_90d','type90d','tc90d',
+               'share_T','share_S','share_9','prior_geoZ','prior_geoR','prior_geonew','prior_tractR']
+    # Undo class weighting for each seed before averaging the log odds.
+    pred=[]
+    test_pool=Pool(te[cols],cat_features=cats,thread_count=1)
+    for seed,wt in [(42,80.),(43,250.)]:
+        pool=Pool(tr[cols],z,weight=w*np.where(z==1,wt,1.),cat_features=cats,thread_count=1)
+        params=CATBOOST_PARAMS|dict(loss_function='Logloss',depth=5,random_seed=seed,
+                                    iterations=100,learning_rate=.1,l2_leaf_reg=8)
+        model=CatBoostClassifier(**params)
+        model.fit(pool)
+        pred.append(model.predict(test_pool,prediction_type='RawFormulaVal',thread_count=1)-np.log(wt))
+    odds=np.exp(np.clip(np.mean(pred,axis=0),-30,20))
+    return odds/prior[P],prior
+
+
+def adjust(s,expert,context_weight,rare_weight):
+    context_scores,(odds,prior)=expert
+    # Condition the common classes on context only where the training fold
+    # demonstrated ambiguity. Retain the total score of these four classes.
+    a=s.copy()
+    mask=context_scores.sum(axis=1)>0
+    sub=a[mask,1:5]
+    a[mask,1:5]=(1-context_weight)*sub+context_weight*sub.sum(axis=1,keepdims=True)*context_scores[mask,1:5]
+    # Scores are scaled by inverse priors. Undo this on non-6 classes to put
+    # binary odds on a comparable scale, then interpolate on a log scale.
+    if rare_weight:
+        prior=prior.copy()
+        prior[P]=0
+        alt=odds*(s@prior)
+        a[:,P]=np.maximum(s[:,P],1e-20)**(1-rare_weight)*np.maximum(alt,1e-20)**rare_weight
+    return a
+
+
+def test_experts(original,extras,ys):
+    settings=[(0,0),(.3,0),(.55,0),(.75,0),(0,.2),(.3,.2),(.55,.2),(.55,.4)]
+    metrics=[]
+    for cw,rw in settings:
+        scores=[adjust(s,e,cw,rw) for s,e in zip(original,extras)]
+        for scale in ([1.] if not rw else [.85,1.,1.15]):
+            vals=[float(calcs(y,(s*np.where(C==6,scale,1)).argmax(1))[0]) for y,s in zip(ys,scores)]
+            metrics.append(dict(context_weight=cw,rare_weight=rw,rare_adjustment=scale,
+                                balanced_accuracy=vals,mean=float(np.mean(vals))))
+    ref=metrics[0]['balanced_accuracy']
+    eligible=[x for x in metrics if x['balanced_accuracy'][0]>=ref[0]
+              and x['balanced_accuracy'][1]>ref[1]]
+    best=max(eligible,key=lambda x:x['mean']) if eligible else metrics[0]
+    return best,metrics
+
+
+def paired_check(original,proposed,y,month):
+    """Paired changes at fixed settings. Descriptive, conditional on model selection."""
+    a=original.argmax(1)
+    b=proposed.argmax(1)
+    change=(b==y).astype(int)-(a==y).astype(int)
+    sums=np.bincount((month-1)*7+y,weights=change,minlength=84).reshape(12,7)
+    den=np.bincount((month-1)*7+y,minlength=84).reshape(12,7)
+    # Reweight the paired month blocks jointly to preserve within-month dependence.
+    reps=np.random.default_rng(SEED).multinomial(12,np.repeat(1/12,12),size=2000)
+    total=reps@den
+    keep=(total>0).all(axis=1)
+    draws=((reps[keep]@sums)/total[keep]).mean(axis=1)
+    return dict(changed_rows=int((a!=b).sum()),newly_correct=int((change>0).sum()),
+                newly_wrong=int((change<0).sum()),per_class_net_correct=sums.sum(axis=0).astype(int).tolist(),
+                fixed_settings_paired_month_bootstrap_95pct=np.quantile(draws,[.025,.975]).tolist(),
+                note='Descriptive month-block resampling only. Both years informed tuning.')
 
 
 def main():
@@ -583,26 +718,53 @@ def main():
         print('History checks passed',len(aux),flush=True)
         return
     import lightgbm,catboost,sklearn
-    dev=[]; ys=[]; ns=[]
+    dev=[]; ys=[]; ns=[]; experts=[]; months=[]
     for year in [2023,2024]:
         tr=train.loc[train.OccurrenceYear<year]
         val=train.loc[train.OccurrenceYear==year]
         dev.append(components(tr,val,aux.loc[tr.index],aux.loc[val.index]))
         ys.append(np.searchsorted(C,val[TARGET].to_numpy()))
         ns.append(len(tr))
+        ta,qa=aux.loc[tr.index],aux.loc[val.index]
+        yt=np.searchsorted(C,tr[TARGET].to_numpy())
+        experts.append((contextual(ta,qa,yt),rare_model(ta,qa,yt)))
+        months.append(val.OccurrenceMonth.to_numpy(dtype=int))
         print('Finished development year',year,flush=True)
     best,candidates,transfer=select(dev,ys)
-    print('Selected',best,flush=True)
+    print('Base selected',best,flush=True)
     def decision(arr):
         return combine(arr,best['expanded_weight'],best['conditional_weight'])*np.array(best['multipliers'])
-    vals=[assessment(y,decision(arr),year,n) for y,arr,year,n in zip(ys,dev,[2023,2024],ns)]
+    original=[decision(arr) for arr in dev]
+    extra,extra_grid=test_experts(original,experts,ys)
+    print('Specialists',extra,flush=True)
+    def apply(s,e):
+        return adjust(s,e,extra['context_weight'],extra['rare_weight'])*np.where(C==6,extra['rare_adjustment'],1.)
+    improved=[apply(s,e) for s,e in zip(original,experts)]
+    vals=[assessment(y,s,year,n) for y,s,year,n in zip(ys,improved,[2023,2024],ns)]
+    checks={str(yr):dict(
+        vs_causal=paired_check(arr[0],s,y,m),
+        vs_third=paired_check(orig,s,y,m))
+        for yr,arr,s,orig,y,m in zip([2023,2024],dev,improved,original,ys,months)}
+    transfer_final=[]
+    for t in transfer:
+        j=t['scored_year']-2023
+        m=combine(dev[j],best['expanded_weight'],best['conditional_weight'])*np.array(t['multipliers'])
+        ba=float(calcs(ys[j],apply(m,experts[j]).argmax(1))[0])
+        transfer_final.append(t|dict(balanced_accuracy=ba))
     final=components(train,test,aux.iloc[:len(train)],aux.iloc[len(train):])
-    preds=C[decision(final).argmax(1)]
+    ta,qa=aux.iloc[:len(train)],aux.iloc[len(train):]
+    yt=np.searchsorted(C,train[TARGET].to_numpy())
+    e=(contextual(ta,qa,yt),rare_model(ta,qa,yt))
+    preds=C[apply(decision(final),e).argmax(1)]
     pd.DataFrame({KEY:test[KEY].to_numpy(),TARGET:preds}).to_csv(args.out,index=False,lineterminator='\n')
-    report=dict(seed=SEED,classes=C.tolist(),models=MODEL_SPECS+[EXPANDED],base_multipliers=CLASS_MULTIPLIERS,
+    report=dict(seed=SEED,additional_seed=43,classes=C.tolist(),models=MODEL_SPECS+[EXPANDED],base_multipliers=CLASS_MULTIPLIERS,
                 lgb_params=PARAMS,catboost_params=CATBOOST_PARAMS,conditional_features=['howtype','time_block','weekday','area','grid','geo','recent','chronic'],
-                temporal_validation=vals,selection=best,development_grid=candidates,
-                calibration_transfer_fixed_blend=transfer,history_self_test='passed',history_policy='Strict earlier intake times, exclude ties, invalid keys excluded.',
+                temporal_validation=vals,selection=dict(base=best,specialists=extra),development_grid=candidates,
+                specialist_grid=extra_grid,paired_changes=checks,
+                specialist_details=dict(context_model='HistGradientBoostingClassifier, classes 2-5, seeds 42 and 43',
+                  rare_model='CatBoostClassifier, class 6 vs rest, seeds 42 and 43, weights 80 and 250',
+                  fields='Intake-only type, channel, area, grid, time, strictly earlier history including geo, grid and tract gaps'),
+                calibration_transfer_fixed_blend=transfer_final,history_self_test='passed',history_policy='Strict earlier intake times, exclude ties, invalid keys excluded.',
                 development_note='Blend and multipliers were selected on both years. Transfer checks hold the selected blend fixed.',
                 input_sha256={name:sha256(args.data/name) for name in ['train.csv','test.csv']},
                 submission_rows=len(preds),submission_sha256=sha256(args.out),

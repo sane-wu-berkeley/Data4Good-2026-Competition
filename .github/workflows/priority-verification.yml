@@ -1,14 +1,14 @@
-name: Two-year priority model verification
+name: Verify contextual priority model
 on:
   push:
-    branches: [refine-3-verified]
+    branches: [refine-4-context]
     paths: ['run.py', 'requirements.txt', '.github/workflows/priority-verification.yml']
 permissions:
   contents: read
 jobs:
   fit:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 38
     strategy:
       matrix:
         replica: [first, second]
@@ -57,6 +57,8 @@ jobs:
           vs=r['temporal_validation']
           print('Development and settings',r['selection'],r['calibration_transfer_fixed_blend'])
           assert vs[0]['balanced_accuracy']>=.9036835871230566 and vs[1]['balanced_accuracy']>.9125070495307204
+          base=r['selection']['base']['balanced_accuracy']
+          assert vs[0]['balanced_accuracy']>=base[0] and vs[1]['balanced_accuracy']>=base[1]
           with open('data/test.csv') as t, open('run1/submission.csv') as p:
               x=list(csv.DictReader(p))
               assert len(x)==134462 and list(x[0])==['PrimaryKey','Priority']
@@ -96,4 +98,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add submission.csv validation_report.json README.md AUDIT_REPORT.md
           git commit -m "Publish verified two-year model outputs"
-          git push origin HEAD:refs/heads/refine-3-verified
+          git push origin HEAD:refs/heads/refine-4-context
